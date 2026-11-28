@@ -11,6 +11,7 @@ import 'package:PiliPlus/utils/extension/widget_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -30,6 +31,7 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final LoginPageController _loginPageCtr = Get.put(LoginPageController());
+  final bool _tvMode = Pref.tvMode;
   // 二维码生成时间
   bool showPassword = false;
   GlobalKey globalKey = GlobalKey();
@@ -68,6 +70,7 @@ class _LoginPageState extends State<LoginPage> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             TextButton.icon(
+              autofocus: _tvMode,
               onPressed: _loginPageCtr.refreshQRCode,
               icon: const Icon(Icons.refresh),
               label: const Text('刷新二维码'),
@@ -588,7 +591,8 @@ class _LoginPageState extends State<LoginPage> {
           Expanded(
             child: NotificationListener<ScrollStartNotification>(
               onNotification: (notification) {
-                if (notification.metrics.axis == Axis.horizontal) {
+                if (notification.metrics.axis == Axis.horizontal &&
+                    (!_tvMode || notification.dragDetails != null)) {
                   FocusScope.of(context).unfocus();
                 }
                 return false;

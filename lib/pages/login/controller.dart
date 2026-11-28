@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:PiliPlus/common/dial_prefix.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/radio_widget.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/login.dart';
@@ -14,6 +15,7 @@ import 'package:PiliPlus/pages/login/geetest/geetest_webview_dialog.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -54,8 +56,17 @@ class LoginPageController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    tabController = TabController(length: 4, vsync: this)
-      ..addListener(_handleTabChange);
+    tabController = TabController(
+      length: 4,
+      initialIndex: Pref.tvMode ? 2 : 0,
+      vsync: this,
+    )..addListener(_handleTabChange);
+  }
+
+  @override
+  void onReady() {
+    super.onReady();
+    _handleTabChange();
   }
 
   @override
@@ -815,24 +826,31 @@ class LoginPageController extends GetxController
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: Get.back,
-              child: Text('取消', style: TextStyle(color: colorScheme.outline)),
+            RemoteFocusOutline(
+              enabled: Pref.tvMode,
+              child: TextButton(
+                autofocus: Pref.tvMode,
+                onPressed: Get.back,
+                child: Text('取消', style: TextStyle(color: colorScheme.outline)),
+              ),
             ),
-            TextButton(
-              onPressed: () {
-                Get.back();
-                for (final type in AccountType.values) {
-                  final index = type.index;
-                  final account = quickSelect
-                      ? selectAccount.first
-                      : selectAccount[index];
-                  if (account != Accounts.accountMode[index]) {
-                    Accounts.set(type, account);
+            RemoteFocusOutline(
+              enabled: Pref.tvMode,
+              child: TextButton(
+                onPressed: () {
+                  Get.back();
+                  for (final type in AccountType.values) {
+                    final index = type.index;
+                    final account = quickSelect
+                        ? selectAccount.first
+                        : selectAccount[index];
+                    if (account != Accounts.accountMode[index]) {
+                      Accounts.set(type, account);
+                    }
                   }
-                }
-              },
-              child: const Text('确定'),
+                },
+                child: const Text('确定'),
+              ),
             ),
           ],
         );

@@ -24,6 +24,7 @@ import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
@@ -228,6 +229,31 @@ class _MediaPageState extends CommonPageState<MinePage>
     );
   }
 
+  Widget _loginTarget({required Widget child}) {
+    void onLongPress() {
+      Feedback.forLongPress(context);
+      controller.onLogin(true);
+    }
+
+    final onSecondaryTap = PlatformUtils.isMobile
+        ? null
+        : () => controller.onLogin(true);
+    return Pref.tvMode
+        ? InkWell(
+            onTap: controller.onLogin,
+            onLongPress: onLongPress,
+            onSecondaryTap: onSecondaryTap,
+            child: child,
+          )
+        : GestureDetector(
+            behavior: .opaque,
+            onTap: controller.onLogin,
+            onLongPress: onLongPress,
+            onSecondaryTap: onSecondaryTap,
+            child: child,
+          );
+  }
+
   Widget _buildUserInfo(ThemeData theme, Color secondary) {
     final style = TextStyle(
       fontSize: theme.textTheme.titleMedium!.fontSize,
@@ -254,16 +280,7 @@ class _MediaPageState extends CommonPageState<MinePage>
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          GestureDetector(
-            behavior: .opaque,
-            onTap: controller.onLogin,
-            onLongPress: () {
-              Feedback.forLongPress(context);
-              controller.onLogin(true);
-            },
-            onSecondaryTap: PlatformUtils.isMobile
-                ? null
-                : () => controller.onLogin(true),
+          _loginTarget(
             child: Row(
               mainAxisSize: .min,
               children: [

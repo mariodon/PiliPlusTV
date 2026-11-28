@@ -1,4 +1,7 @@
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 class RadioWidget<T> extends StatefulWidget {
@@ -26,6 +29,30 @@ class RadioWidgetState<T> extends State<RadioWidget<T>> with RadioClient<T> {
 
   @override
   final focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    if (Pref.tvMode) focusNode.onKeyEvent = _onRemoteKey;
+  }
+
+  KeyEventResult _onRemoteKey(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.arrowLeft &&
+        key != LogicalKeyboardKey.arrowRight) {
+      return KeyEventResult.ignored;
+    }
+    // Keep RadioGroup's Up/Down selection. Left/Right traverse out of the
+    // group (like Shift-Tab/Tab), so the dialog actions remain reachable.
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      if (key == LogicalKeyboardKey.arrowRight) {
+        node.nextFocus();
+      } else {
+        node.previousFocus();
+      }
+    }
+    return KeyEventResult.handled;
+  }
 
   @override
   T get radioValue => widget.value;
@@ -77,12 +104,15 @@ class RadioWidgetState<T> extends State<RadioWidget<T>> with RadioClient<T> {
         Text(widget.title),
       ],
     );
-    return InkWell(
-      onTap: _handleTap,
-      focusNode: focusNode,
-      child: widget.padding == null
-          ? child
-          : Padding(padding: widget.padding!, child: child),
+    return RemoteFocusOutline(
+      enabled: Pref.tvMode,
+      child: InkWell(
+        onTap: _handleTap,
+        focusNode: focusNode,
+        child: widget.padding == null
+            ? child
+            : Padding(padding: widget.padding!, child: child),
+      ),
     );
   }
 }
