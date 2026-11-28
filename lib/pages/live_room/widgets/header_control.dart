@@ -18,6 +18,7 @@ import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:collection/collection.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -120,7 +121,9 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
               tooltip: '返回',
               icon: const Icon(FontAwesomeIcons.arrowLeft, size: 15),
               onTap: () {
-                if (plPlayerController.isDesktopPip) {
+                if (Pref.tvMode) {
+                  Navigator.of(context).maybePop();
+                } else if (plPlayerController.isDesktopPip) {
                   plPlayerController.exitDesktopPip();
                 } else {
                   plPlayerController.triggerFullScreen(status: false);
@@ -161,9 +164,10 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
               ),
               onTap: widget.onSendDanmaku,
             ),
-          if ((Platform.isAndroid && PiliAndroidHelper.isPipAvailable) ||
-              (Platform.isIOS && IOSPipHelper.isAvailable) ||
-              (PlatformUtils.isDesktop && !isFullScreen))
+          if (!Pref.tvMode &&
+              ((Platform.isAndroid && PiliAndroidHelper.isPipAvailable) ||
+                  (Platform.isIOS && IOSPipHelper.isAvailable) ||
+                  (PlatformUtils.isDesktop && !isFullScreen)))
             ComBtn(
               height: btnHeight,
               tooltip: '画中画',

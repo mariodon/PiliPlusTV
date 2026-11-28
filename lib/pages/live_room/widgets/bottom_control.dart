@@ -8,6 +8,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -20,6 +21,7 @@ class BottomControl extends StatefulWidget {
     required this.plPlayerController,
     required this.liveRoomCtr,
     required this.onRefresh,
+    this.showDetails,
     this.subTitleStyle = const TextStyle(fontSize: 12),
     this.titleStyle = const TextStyle(fontSize: 14),
   });
@@ -27,6 +29,7 @@ class BottomControl extends StatefulWidget {
   final PlPlayerController plPlayerController;
   final LiveRoomController liveRoomCtr;
   final VoidCallback onRefresh;
+  final VoidCallback? showDetails;
 
   final TextStyle subTitleStyle;
   final TextStyle titleStyle;
@@ -201,7 +204,18 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
                 );
               },
             ),
-            if (!plPlayerController.isDesktopPip)
+            if (Pref.tvMode && widget.showDetails != null)
+              ComBtn(
+                height: 30,
+                tooltip: '详情',
+                icon: const Icon(
+                  Icons.info_outline,
+                  size: 18,
+                  color: Colors.white,
+                ),
+                onTap: widget.showDetails,
+              ),
+            if (!Pref.tvMode && !plPlayerController.isDesktopPip)
               ComBtn(
                 height: 30,
                 tooltip: isFullScreen ? '退出全屏' : '全屏',

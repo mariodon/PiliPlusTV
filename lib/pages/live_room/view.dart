@@ -7,7 +7,6 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/extra_hittest_stack.dart';
-import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
@@ -32,7 +31,9 @@ import 'package:PiliPlus/pages/live_room/superchat/superchat_panel.dart';
 import 'package:PiliPlus/pages/live_room/widgets/bottom_control.dart';
 import 'package:PiliPlus/pages/live_room/widgets/chat_panel.dart';
 import 'package:PiliPlus/pages/live_room/widgets/header_control.dart';
+import 'package:PiliPlus/pages/live_room/widgets/live_room_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/player_focus.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_route.dart';
 import 'package:PiliPlus/pages/webview/view.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
@@ -106,8 +107,13 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     );
     plPlayerController = liveController.plPlayerController
       ..addStatusLister(playerListener);
+    if (Pref.tvMode) {
+      plPlayerController
+        ..isFullScreen.value = true
+        ..hideRemoteControls();
+    }
     _setPlayCallBack();
-    if (plPlayerController.removeSafeArea) {
+    if (Pref.tvMode || plPlayerController.removeSafeArea) {
       hideSystemBar();
     }
   }
@@ -122,7 +128,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (plPlayerController.removeSafeArea) {
+    if (Pref.tvMode || plPlayerController.removeSafeArea) {
       padding = .zero;
     } else {
       padding = MediaQuery.viewPaddingOf(context);
@@ -250,18 +256,33 @@ class _LiveRoomPageState extends State<LiveRoomPage>
 
   @override
   Widget build(BuildContext context) {
-    Widget child;
-    if (Platform.isAndroid && AndroidHelper.isPipMode) {
-      child = videoPlayerPanel(
-        isFullScreen,
-        width: maxWidth,
-        height: maxHeight,
-        isPipMode: true,
-        needDm: !plPlayerController.pipNoDanmaku,
-      );
-    } else {
-      child = childWhenDisabled;
-    }
+    Widget child = Obx(
+      () => LiveRoomLayout(
+        isTv: Pref.tvMode,
+        controlsVisible: plPlayerController.showControls.value,
+        phoneCanPop: !isFullScreen && !plPlayerController.isDesktopPip,
+        hideControls: plPlayerController.hideRemoteControls,
+        onPopInvokedWithResult: plPlayerController.onPopInvokedWithResult,
+        onBack: _onTvBack,
+        playerBuilder: (context, constraints) => videoPlayerPanel(
+          true,
+          width: constraints.maxWidth,
+          height: constraints.maxHeight,
+        ),
+        phoneBuilder: (context) {
+          if (Platform.isAndroid && AndroidHelper.isPipMode) {
+            return videoPlayerPanel(
+              isFullScreen,
+              width: maxWidth,
+              height: maxHeight,
+              isPipMode: true,
+              needDm: !plPlayerController.pipNoDanmaku,
+            );
+          }
+          return childWhenDisabled;
+        },
+      ),
+    );
     if (plPlayerController.keyboardControl) {
       child = PlayerFocus(
         plPlayerController: plPlayerController,
@@ -271,6 +292,29 @@ class _LiveRoomPageState extends State<LiveRoomPage>
       );
     }
     return Theme(data: pageTheme, child: child);
+  }
+
+  void _onTvBack() {
+    Navigator.of(context).maybePop();
+  }
+
+  void _showTvDetails() {
+    _onPushPopupRoute();
+    showDialog<void>(
+      context: context,
+      builder: (_) => Theme(
+        data: pageTheme,
+        child: TvVideoPanel(
+          title: liveController.title.value,
+          child: Column(
+            children: [
+              _buildAppBar(false),
+              Expanded(child: _buildBottomWidget),
+            ],
+          ),
+        ),
+      ),
+    ).whenComplete(_onPopPopupRoute);
   }
 
   Widget videoPlayerPanel(
@@ -299,6 +343,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
             fill: fill,
             alignment: alignment,
             plPlayerController: plPlayerController,
+            onTvBack: Pref.tvMode ? _onTvBack : null,
             headerControl: LiveHeaderControl(
               key: liveController.headerKey,
               title: roomInfoH5?.roomInfo?.title,
@@ -314,6 +359,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
               plPlayerController: plPlayerController,
               liveRoomCtr: liveController,
               onRefresh: liveController.queryLiveUrl,
+              showDetails: Pref.tvMode ? _showTvDetails : null,
             ),
             danmuWidget: !needDm
                 ? null
@@ -417,11 +463,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
         ],
       );
     }
-    return popScope(
-      canPop: !isFullScreen && !plPlayerController.isDesktopPip,
-      onPopInvokedWithResult: plPlayerController.onPopInvokedWithResult,
-      child: player,
-    );
+    return player;
   }
 
   Widget get childWhenDisabled {
