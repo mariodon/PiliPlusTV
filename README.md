@@ -5,14 +5,14 @@
 
 
 <div align="center">
-    <h1>PiliPlus</h1>
+    <h1>PiliPlusTV</h1>
 <div align="center">
 
 中文 | [English](README.en.md)
 
-![GitHub repo size](https://img.shields.io/github/repo-size/bggRGjQaUbCoE/PiliPlus) 
-![GitHub Repo stars](https://img.shields.io/github/stars/bggRGjQaUbCoE/PiliPlus) 
-![GitHub all releases](https://img.shields.io/github/downloads/bggRGjQaUbCoE/PiliPlus/total) 
+![GitHub repo size](https://img.shields.io/github/repo-size/mariodon/PiliPlusTV)
+![GitHub Repo stars](https://img.shields.io/github/stars/mariodon/PiliPlusTV)
+![GitHub all releases](https://img.shields.io/github/downloads/mariodon/PiliPlusTV/total)
 </div>
     <p>使用Flutter开发的BiliBili第三方客户端</p>
     
@@ -26,6 +26,18 @@
 
 
 <br/>
+
+## TV 遥控适配
+
+基于 [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus) 维护的 TV 适配分支，保留原有手机端及 DLNA 等功能。
+
+- 电视设备自动启用 TV 模式；未识别的设备可在设置中手动开启「TV 模式」，重启生效。首页提供设置入口，Menu 键也可打开设置。
+- 点播和直播默认全屏。Menu 键显示/隐藏播放控制栏，上下键可唤出控制栏，无操作 5 秒后自动隐藏。
+- 控制栏隐藏时，确认键播放/暂停；点播长按确认键临时加速，松开恢复原速。左右快进/快退沿用已有步长设置。
+- 控制栏内用方向键移动焦点、确认键执行；「详情」打开视频信息或直播聊天。返回键先关闭弹窗或控制栏，再退出视频。
+- 登录、账号切换、搜索和设置弹窗支持遥控操作；设置选项仅在确认后应用。
+
+Android 包名仍为 `com.example.piliplus`，不能与原版并装；覆盖安装需要相同签名。
 
 ## 适配平台
 
@@ -215,7 +227,7 @@
 
 ## 下载
 
-可以从 [Releases](https://github.com/bggRGjQaUbCoE/PiliPlus/releases) 下载，或克隆仓库拉取代码后在本地编译。
+TV 版本请关注本仓库的 [Releases](https://github.com/mariodon/PiliPlusTV/releases)，也可克隆仓库在本地编译；[上游 Releases](https://github.com/bggRGjQaUbCoE/PiliPlus/releases) 不包含这里的 TV 适配。
 
 <br/>
 
@@ -246,10 +258,10 @@
 
 ## Star History
 
-<a href="https://star-history.dera.page/#bggRGjQaUbCoE/PiliPlus&Date">
+<a href="https://star-history.dera.page/#mariodon/PiliPlusTV&Date">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://star-history.dera.page/svg?repos=bggRGjQaUbCoE/PiliPlus&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://star-history.dera.page/svg?repos=bggRGjQaUbCoE/PiliPlus&type=Date" />
-   <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=bggRGjQaUbCoE/PiliPlus&type=Date" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://star-history.dera.page/svg?repos=mariodon/PiliPlusTV&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://star-history.dera.page/svg?repos=mariodon/PiliPlusTV&type=Date" />
+   <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=mariodon/PiliPlusTV&type=Date" />
  </picture>
 </a>
