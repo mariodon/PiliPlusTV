@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:PiliPlus/common/widgets/remote_back_handler.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/video.dart';
@@ -11,6 +13,7 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 class SelectDialog<T> extends StatelessWidget {
@@ -32,8 +35,53 @@ class SelectDialog<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isTv = Pref.tvMode;
     final titleMedium = TextTheme.of(context).titleMedium!;
-    return AlertDialog(
+    final selectedIndex = isTv
+        ? values.indexWhere((item) => item.$1 == value)
+        : -1;
+    final options = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(
+        values.length,
+        (index) {
+          final item = values[index];
+          final title = Text(item.$2, style: titleMedium);
+          final subtitle = subtitleBuilder?.call(context, index, item.$1);
+          if (isTv) {
+            final selected = item.$1 == value;
+            return RemoteFocusOutline(
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListTile(
+                  autofocus: index == (selectedIndex < 0 ? 0 : selectedIndex),
+                  dense: true,
+                  selected: selected,
+                  leading: Icon(
+                    selected
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                  ),
+                  title: title,
+                  subtitle: subtitle,
+                  // The existing toggleable dialog also returns the current
+                  // value when its selected radio is activated.
+                  onTap: () => Navigator.of(context).pop(item.$1 ?? value),
+                ),
+              ),
+            );
+          }
+          return RadioListTile<T>(
+            toggleable: toggleable,
+            dense: true,
+            value: item.$1,
+            title: title,
+            subtitle: subtitle,
+          );
+        },
+      ),
+    );
+    final dialog = AlertDialog(
       clipBehavior: Clip.hardEdge,
       title: Text(title),
       constraints: subtitleBuilder != null
@@ -43,29 +91,40 @@ class SelectDialog<T> extends StatelessWidget {
       content: Material(
         type: .transparency,
         child: SingleChildScrollView(
-          child: RadioGroup<T>(
-            onChanged: (v) => Navigator.of(context).pop(v ?? value),
-            groupValue: value,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: List.generate(
-                values.length,
-                (index) {
-                  final item = values[index];
-                  return RadioListTile<T>(
-                    toggleable: toggleable,
-                    dense: true,
-                    value: item.$1,
-                    title: Text(item.$2, style: titleMedium),
-                    subtitle: subtitleBuilder?.call(context, index, item.$1),
-                  );
-                },
-              ),
-            ),
-          ),
+          // Native RadioGroup arrow shortcuts select immediately. TV focus
+          // must move independently until an explicit activation commits.
+          child: isTv
+              ? Shortcuts(
+                  shortcuts: const {
+                    SingleActivator(LogicalKeyboardKey.arrowUp):
+                        PreviousFocusIntent(),
+                    SingleActivator(LogicalKeyboardKey.arrowLeft):
+                        PreviousFocusIntent(),
+                    SingleActivator(LogicalKeyboardKey.arrowDown):
+                        NextFocusIntent(),
+                    SingleActivator(LogicalKeyboardKey.arrowRight):
+                        NextFocusIntent(),
+                    SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+                    SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+                    SingleActivator(LogicalKeyboardKey.gameButtonA):
+                        ActivateIntent(),
+                  },
+                  child: options,
+                )
+              : RadioGroup<T>(
+                  onChanged: (v) => Navigator.of(context).pop(v ?? value),
+                  groupValue: value,
+                  child: options,
+                ),
         ),
       ),
     );
+    return isTv
+        ? RemoteBackHandler(
+            onBack: () => Navigator.of(context).pop(),
+            child: dialog,
+          )
+        : dialog;
   }
 }
 

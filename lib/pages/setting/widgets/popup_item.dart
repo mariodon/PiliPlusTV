@@ -1,6 +1,8 @@
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/models/common/enum_with_label.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
 typedef PopupMenuItemSelected<T> = void Function(
@@ -50,23 +52,38 @@ class PopupListTile<T> extends StatefulWidget {
 class _PopupListTileState<T> extends State<PopupListTile<T>> {
   final _key = PlatformUtils.isDesktop ? null : GlobalKey();
 
-  void _showButtonMenu(TapUpDetails details, T value) {
-    final thisOffset = details.globalPosition - details.localPosition;
-    final double dx;
-    if (PlatformUtils.isDesktop) {
-      dx = details.globalPosition.dx + 1;
+  void _showButtonMenu(T value, [TapUpDetails? details]) {
+    final RelativeRect position;
+    if (details == null) {
+      final box = context.findRenderObject() as RenderBox;
+      final overlay =
+          Navigator.of(context).overlay!.context.findRenderObject() as RenderBox;
+      position = RelativeRect.fromRect(
+        Rect.fromPoints(
+          box.localToGlobal(Offset.zero, ancestor: overlay),
+          box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
+        ),
+        Offset.zero & overlay.size,
+      );
     } else {
-      final thisBox = context.findRenderObject();
-      final titleBox = _key!.currentContext!.findRenderObject() as RenderBox;
-      final titleOffset = titleBox.localToGlobal(.zero, ancestor: thisBox);
-      dx = thisOffset.dx + titleOffset.dx;
+      final thisOffset = details.globalPosition - details.localPosition;
+      final double dx;
+      if (PlatformUtils.isDesktop) {
+        dx = details.globalPosition.dx + 1;
+      } else {
+        final thisBox = context.findRenderObject();
+        final titleBox = _key!.currentContext!.findRenderObject() as RenderBox;
+        final titleOffset = titleBox.localToGlobal(.zero, ancestor: thisBox);
+        dx = thisOffset.dx + titleOffset.dx;
+      }
+      position = RelativeRect.fromLTRB(dx, thisOffset.dy + 5, dx, 0);
     }
     showMenu<T>(
       context: context,
-      position: RelativeRect.fromLTRB(dx, thisOffset.dy + 5, dx, 0),
+      position: position,
       items: widget.itemBuilder(context),
       initialValue: value,
-      requestFocus: false,
+      requestFocus: Pref.tvMode,
     ).then<void>((newValue) {
       if (!mounted) return;
       if (newValue == null || newValue == value) return;
@@ -107,16 +124,23 @@ class _PopupListTileState<T> extends State<PopupListTile<T>> {
       case DescPosType.trailing:
         trailing = desc;
     }
-    return ListTile(
+    final isTv = Pref.tvMode;
+    final tile = ListTile(
       dense: widget.dense,
       safeArea: widget.safeArea,
       enabled: widget.enabled,
-      onTapUp: (details) => _showButtonMenu(details, value),
+      onTap: isTv ? () => _showButtonMenu(value) : null,
+      onTapUp: isTv ? null : (details) => _showButtonMenu(value, details),
       leading: widget.leading,
       title: title,
       titleTextStyle: widget.titleStyle ?? theme.textTheme.titleMedium,
       subtitle: subtitle,
       trailing: trailing,
     );
+    return isTv
+        ? RemoteFocusOutline(
+            child: Material(type: MaterialType.transparency, child: tile),
+          )
+        : tile;
   }
 }

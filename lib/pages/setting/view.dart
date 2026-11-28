@@ -11,6 +11,7 @@ import 'package:PiliPlus/pages/setting/widgets/multi_select_dialog.dart';
 import 'package:PiliPlus/pages/webdav/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -80,7 +81,7 @@ class _SettingPageState extends State<SettingPage> {
     ),
     _SettingsModel(
       type: .styleSetting,
-      subtitle: '横屏适配（平板）、侧栏、列宽、首页、动态红点、主题、字号、图片、帧率等',
+      subtitle: 'TV 模式、横屏适配（平板）、侧栏、列宽、首页、动态红点、主题、字号、图片、帧率等',
       icon: Icon(Icons.style_outlined),
     ),
     _SettingsModel(
@@ -184,6 +185,7 @@ class _SettingPageState extends State<SettingPage> {
             .take(_items.length - 1)
             .map(
               (item) => ListTile(
+                autofocus: Pref.tvMode && item == _items.first,
                 tileColor: _getTileColor(theme, item.type),
                 onTap: () => _toPage(item.type),
                 leading: item.icon,

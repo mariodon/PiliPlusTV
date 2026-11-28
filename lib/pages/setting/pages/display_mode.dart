@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -60,8 +62,46 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
     });
   }
 
+  void _setPreferredMode(DisplayMode mode) {
+    FlutterDisplayMode.setPreferredMode(mode).whenComplete(
+      () => Timer(const Duration(milliseconds: 100), fetchAll),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isTv = Pref.tvMode;
+    final selectedIndex = isTv ? modes.indexOf(preferred ?? DisplayMode.auto) : -1;
+    final options = ListView.builder(
+      itemCount: modes.length,
+      padding: .only(bottom: MediaQuery.viewPaddingOf(context).bottom),
+      itemBuilder: (context, index) {
+        final mode = modes[index];
+        final title = mode == DisplayMode.auto
+            ? const Text('自动')
+            : Text('$mode${mode == active ? '  [系统]' : ''}');
+        if (isTv) {
+          final selected = mode == preferred;
+          return RemoteFocusOutline(
+            child: Material(
+              type: MaterialType.transparency,
+              child: ListTile(
+                autofocus: index == (selectedIndex < 0 ? 0 : selectedIndex),
+                selected: selected,
+                leading: Icon(
+                  selected
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                ),
+                title: title,
+                onTap: () => _setPreferredMode(mode),
+              ),
+            ),
+          );
+        }
+        return RadioListTile<DisplayMode>(value: mode, title: title);
+      },
+    );
     return SimpleScaffold(
       appBar: AppBar(title: const Text('屏幕帧率设置')),
       body: Column(
@@ -77,29 +117,30 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
             ),
           ),
           Expanded(
-            child: RadioGroup(
-              onChanged: (newMode) {
-                FlutterDisplayMode.setPreferredMode(newMode!).whenComplete(
-                  () => Timer(const Duration(milliseconds: 100), fetchAll),
-                );
-              },
-              groupValue: preferred,
-              child: ListView.builder(
-                itemCount: modes.length,
-                padding: .only(
-                  bottom: MediaQuery.viewPaddingOf(context).bottom,
-                ),
-                itemBuilder: (context, index) {
-                  final DisplayMode mode = modes[index];
-                  return RadioListTile<DisplayMode>(
-                    value: mode,
-                    title: mode == DisplayMode.auto
-                        ? const Text('自动')
-                        : Text('$mode${mode == active ? '  [系统]' : ''}'),
-                  );
-                },
-              ),
-            ),
+            child: isTv
+                ? Shortcuts(
+                    shortcuts: const {
+                      SingleActivator(LogicalKeyboardKey.arrowUp):
+                          PreviousFocusIntent(),
+                      SingleActivator(LogicalKeyboardKey.arrowLeft):
+                          PreviousFocusIntent(),
+                      SingleActivator(LogicalKeyboardKey.arrowDown):
+                          NextFocusIntent(),
+                      SingleActivator(LogicalKeyboardKey.arrowRight):
+                          NextFocusIntent(),
+                      SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+                      SingleActivator(LogicalKeyboardKey.select):
+                          ActivateIntent(),
+                      SingleActivator(LogicalKeyboardKey.gameButtonA):
+                          ActivateIntent(),
+                    },
+                    child: options,
+                  )
+                : RadioGroup<DisplayMode>(
+                    onChanged: (mode) => _setPreferredMode(mode!),
+                    groupValue: preferred,
+                    child: options,
+                  ),
           ),
         ],
       ),

@@ -11,9 +11,11 @@ import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart'
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
+import 'package:PiliPlus/models_new/fav/fav_folder/list.dart';
 import 'package:PiliPlus/pages/common/slide/common_slide_page.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/slider_dialog.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
@@ -414,42 +416,69 @@ Future<void> _showFavDialog(BuildContext context) async {
       if (list == null || list.isEmpty) {
         return;
       }
-      final quickFavId = Pref.quickFavId;
       if (!context.mounted) return;
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          clipBehavior: Clip.hardEdge,
-          title: const Text('选择默认收藏夹'),
-          contentPadding: const EdgeInsets.only(top: 5, bottom: 18),
-          content: SingleChildScrollView(
-            child: RadioGroup(
-              onChanged: (value) {
-                Get.back();
-                GStorage.setting.put(SettingBoxKey.quickFavId, value);
-                SmartDialog.showToast('设置成功');
-              },
-              groupValue: quickFavId,
-              child: Column(
-                children: list
-                    .map(
-                      (item) => RadioListTile(
-                        toggleable: true,
-                        dense: true,
-                        title: Text(item.title),
-                        value: item.id,
-                      ),
-                    )
-                    .toList(),
-              ),
-            ),
-          ),
-        ),
-      );
+      await showDefaultFavoriteDialog(context, list);
     } else {
       res.toast();
     }
   }
+}
+
+Future<void> showDefaultFavoriteDialog(
+  BuildContext context,
+  List<FavFolderInfo> folders,
+) async {
+  final quickFavId = Pref.quickFavId;
+  if (Pref.tvMode) {
+    final result = await showDialog<int>(
+      context: context,
+      builder: (_) => SelectDialog<int>(
+        title: '选择默认收藏夹',
+        value: quickFavId,
+        values: folders.map((item) => (item.id, item.title)).toList(),
+        toggleable: true,
+      ),
+    );
+    if (result != null) {
+      // Activating the current folder preserves the toggleable radio behavior.
+      await GStorage.setting.put(
+        SettingBoxKey.quickFavId,
+        result == quickFavId ? null : result,
+      );
+      SmartDialog.showToast('设置成功');
+    }
+    return;
+  }
+  await showDialog(
+    context: context,
+    builder: (context) => AlertDialog(
+      clipBehavior: Clip.hardEdge,
+      title: const Text('选择默认收藏夹'),
+      contentPadding: const EdgeInsets.only(top: 5, bottom: 18),
+      content: SingleChildScrollView(
+        child: RadioGroup(
+          onChanged: (value) {
+            Navigator.of(context).pop();
+            GStorage.setting.put(SettingBoxKey.quickFavId, value);
+            SmartDialog.showToast('设置成功');
+          },
+          groupValue: quickFavId,
+          child: Column(
+            children: folders
+                .map(
+                  (item) => RadioListTile(
+                    toggleable: true,
+                    dense: true,
+                    title: Text(item.title),
+                    value: item.id,
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 Future<void> _showReplyCountDialog(
