@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -10,6 +11,7 @@ import 'package:PiliPlus/pages/search_panel/pgc/view.dart';
 import 'package:PiliPlus/pages/search_panel/user/view.dart';
 import 'package:PiliPlus/pages/search_panel/video/view.dart';
 import 'package:PiliPlus/pages/search_result/controller.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,6 +29,12 @@ class _SearchResultPageState extends State<SearchResultPage>
   final String _tag = DateTime.now().millisecondsSinceEpoch.toString();
   final bool _isFromSearch = Get.arguments?['fromSearch'] ?? false;
   SSearchController? sSearchController;
+  final FocusScopeNode? _resultsFocus = Pref.tvMode
+      ? FocusScopeNode(
+          debugLabel: 'search-results',
+          directionalTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+        )
+      : null;
 
   @override
   void initState() {
@@ -58,15 +66,40 @@ class _SearchResultPageState extends State<SearchResultPage>
 
   @override
   void dispose() {
+    _resultsFocus?.dispose();
     _tabController
       ..removeListener(listener)
       ..dispose();
     super.dispose();
   }
 
+  Widget _scopeResults(Widget child) => _resultsFocus == null
+      ? child
+      : FocusScope(node: _resultsFocus, child: child);
+
+  void _editKeyword() {
+    if (_isFromSearch) {
+      Get.back(result: true);
+    } else {
+      Get.offNamed(
+        '/search',
+        parameters: {'text': _searchResultController.keyword},
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tvMode = Pref.tvMode;
+    final title = SizedBox(
+      width: double.infinity,
+      child: Text(
+        _searchResultController.keyword,
+        style: theme.textTheme.titleMedium,
+        maxLines: 1,
+      ),
+    );
     return SimpleScaffold(
       appBar: AppBar(
         shape: Border(
@@ -75,34 +108,31 @@ class _SearchResultPageState extends State<SearchResultPage>
             width: 1,
           ),
         ),
-        title: GestureDetector(
-          onTap: () {
-            if (_isFromSearch) {
-              Get.back(result: true);
-            } else {
-              Get.offNamed(
-                '/search',
-                parameters: {'text': _searchResultController.keyword},
-              );
-            }
-          },
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: double.infinity,
-            child: Text(
-              _searchResultController.keyword,
-              style: theme.textTheme.titleMedium,
-              maxLines: 1,
-            ),
-          ),
-        ),
+        title: tvMode
+            ? RemoteFocusOutline(
+                child: InkWell(
+                  onTap: _editKeyword,
+                  child: title,
+                ),
+              )
+            : GestureDetector(
+                onTap: _editKeyword,
+                behavior: HitTestBehavior.opaque,
+                child: title,
+              ),
       ),
-      body: ViewSafeArea(
+      body: _scopeResults(ViewSafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TabBar(
-              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+              overlayColor: tvMode
+                  ? WidgetStateProperty.resolveWith((states) {
+                      return states.contains(WidgetState.focused)
+                          ? theme.colorScheme.primary.withValues(alpha: 0.24)
+                          : Colors.transparent;
+                    })
+                  : const WidgetStatePropertyAll(Colors.transparent),
               splashFactory: NoSplash.splashFactory,
               padding: const EdgeInsets.only(top: 4, left: 8, right: 8),
               controller: _tabController,
@@ -193,7 +223,7 @@ class _SearchResultPageState extends State<SearchResultPage>
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 }

@@ -11,6 +11,7 @@ class HttpError extends StatelessWidget {
     this.onReload,
     this.btnText,
     this.safeArea = true,
+    this.selectable = true,
   });
 
   final bool isSliver;
@@ -18,6 +19,7 @@ class HttpError extends StatelessWidget {
   final VoidCallback? onReload;
   final String? btnText;
   final bool safeArea;
+  final bool selectable;
 
   @override
   Widget build(BuildContext context) {
@@ -32,11 +34,17 @@ class HttpError extends StatelessWidget {
         const SizedBox(height: 30),
         Padding(
           padding: const .symmetric(horizontal: 16, vertical: 5),
-          child: SelectionText(
-            errMsg ?? '没有数据',
-            textAlign: .center,
-            style: theme.textTheme.titleSmall,
-          ),
+          child: selectable
+              ? SelectionText(
+                  errMsg ?? '没有数据',
+                  textAlign: .center,
+                  style: theme.textTheme.titleSmall,
+                )
+              : Text(
+                  errMsg ?? '没有数据',
+                  textAlign: .center,
+                  style: theme.textTheme.titleSmall,
+                ),
         ),
         if (onReload != null)
           FilledButton.tonal(

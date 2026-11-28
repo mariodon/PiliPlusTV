@@ -12,6 +12,7 @@ import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stream_transform/stream_transform.dart';
@@ -52,9 +53,9 @@ abstract class DebounceStreamState<T extends StatefulWidget, S> extends State<T>
 }
 
 class BaseSearchController extends GetxController {
-  final historyList = List<String>.from(
+  final historyList = Set<String>.from(
     GStorage.historyWord.get('cacheList') ?? const <String>[],
-  ).obs;
+  ).toList().obs;
 
   late final Rx<LoadingState<SearchTrendingData>> trendingState;
 
@@ -86,6 +87,7 @@ class SSearchController extends GetxController
 
   final searchFocusNode = FocusNode();
   final controller = TextEditingController();
+  final editing = (!Pref.tvMode).obs;
   final _baseCtr = Get.putOrFind(BaseSearchController.new);
 
   String? hintText;
@@ -117,11 +119,19 @@ class SSearchController extends GetxController
   @override
   void onInit() {
     super.onInit();
+    if (Pref.tvMode) {
+      searchFocusNode
+        ..onKeyEvent = _onSearchKey
+        ..addListener(() {
+          if (!searchFocusNode.hasFocus) endEditing();
+        });
+    }
     final params = Get.parameters;
     hintText = params['hintText'];
     final text = params['text'];
     if (text != null) {
       controller.text = text;
+      editing.value = true;
     }
 
     if (searchSuggestion) {
@@ -134,6 +144,41 @@ class SSearchController extends GetxController
       recommendData = LoadingState<SearchRcmdData>.loading().obs;
       queryRecommendList();
     }
+  }
+
+  void editSearch() {
+    editing.value = true;
+    searchFocusNode.requestFocus();
+  }
+
+  void endEditing() {
+    if (Pref.tvMode) editing.value = false;
+  }
+
+  KeyEventResult _onSearchKey(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (!editing.value &&
+        (key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter ||
+            key == LogicalKeyboardKey.select)) {
+      if (event is KeyDownEvent) editSearch();
+      return KeyEventResult.handled;
+    }
+    final direction = switch (key) {
+      LogicalKeyboardKey.arrowDown => TraversalDirection.down,
+      LogicalKeyboardKey.arrowUp => TraversalDirection.up,
+      LogicalKeyboardKey.arrowLeft when !editing.value =>
+        TraversalDirection.left,
+      LogicalKeyboardKey.arrowRight when !editing.value =>
+        TraversalDirection.right,
+      _ => null,
+    };
+    if (direction == null) return KeyEventResult.ignored;
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      endEditing();
+      node.focusInDirection(direction);
+    }
+    return KeyEventResult.handled;
   }
 
   void validateUid() {
@@ -155,7 +200,7 @@ class SSearchController extends GetxController
     if (controller.value.text != '') {
       controller.clear();
       if (searchSuggestion) searchSuggestList.clear();
-      searchFocusNode.requestFocus();
+      editSearch();
       showUidBtn.value = false;
     } else {
       Get.back();
@@ -170,6 +215,7 @@ class SSearchController extends GetxController
       validateUid();
     }
 
+    endEditing();
     final text = controller.text;
 
     if (await PiliScheme.routePushFromUrl(text, selfHandle: true)) {
@@ -185,14 +231,15 @@ class SSearchController extends GetxController
       }
     }
 
-    searchFocusNode.unfocus();
+    if (!Pref.tvMode) searchFocusNode.unfocus();
     Get.toNamed(
       '/searchResult',
       parameters: {'tag': tag, 'keyword': text},
       arguments: {'initIndex': initIndex, 'fromSearch': true},
     )?.then((val) {
-      searchFocusNode.requestFocus();
-      if (val is bool && val) {
+      if (isClosed) return;
+      if (!Pref.tvMode || val == true) editSearch();
+      if (searchSuggestion && val is bool && val) {
         onValueChanged(text);
       }
     });

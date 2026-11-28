@@ -1,4 +1,6 @@
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:material_ui/material_ui.dart';
 
 class SearchText extends StatelessWidget {
@@ -35,27 +37,30 @@ class SearchText extends StatelessWidget {
   Widget build(BuildContext context) {
     late final colorScheme = ColorScheme.of(context);
     final hasLongPress = onLongPress != null;
-    return Material(
-      color: bgColor ?? colorScheme.onInverseSurface,
-      borderRadius: borderRadius,
-      child: InkWell(
-        onTap: () => onTap?.call(text),
-        onLongPress: hasLongPress ? () => onLongPress!(text) : null,
-        onSecondaryTap: hasLongPress && !PlatformUtils.isMobile
-            ? () => onLongPress!(text)
-            : null,
+    return RemoteFocusOutline(
+      enabled: Pref.tvMode,
+      child: Material(
+        color: bgColor ?? colorScheme.onInverseSurface,
         borderRadius: borderRadius,
-        child: Padding(
-          padding: padding,
-          child: Text(
-            text,
-            maxLines: maxLines,
-            overflow: overflow,
-            textAlign: textAlign,
-            style: TextStyle(
-              fontSize: fontSize,
-              height: height,
-              color: textColor ?? colorScheme.onSurfaceVariant,
+        child: InkWell(
+          onTap: () => onTap?.call(text),
+          onLongPress: hasLongPress ? () => onLongPress!(text) : null,
+          onSecondaryTap: hasLongPress && !PlatformUtils.isMobile
+              ? () => onLongPress!(text)
+              : null,
+          borderRadius: borderRadius,
+          child: Padding(
+            padding: padding,
+            child: Text(
+              text,
+              maxLines: maxLines,
+              overflow: overflow,
+              textAlign: textAlign,
+              style: TextStyle(
+                fontSize: fontSize,
+                height: height,
+                color: textColor ?? colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ),

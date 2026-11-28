@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:PiliPlus/common/widgets/dialog/export_import.dart';
 import 'package:PiliPlus/common/widgets/disabled_icon.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/sliver_wrap.dart';
 import 'package:PiliPlus/common/widgets/view_insets_safe_area.dart';
@@ -14,6 +15,7 @@ import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/utils/em.dart' show Em;
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,7 +57,7 @@ class _SearchPageState extends State<SearchPage> {
         ? _buildHotSearch(isTrending: false)
         : null;
 
-    return SimpleScaffold(
+    final scaffold = SimpleScaffold(
       appBar: _buildAppBar,
       body: Padding(
         padding: .only(left: padding.left, right: padding.right),
@@ -80,6 +82,16 @@ class _SearchPageState extends State<SearchPage> {
             ],
           ),
         ),
+      ),
+    );
+    if (!Pref.tvMode) return scaffold;
+    return Obx(
+      () => PopScope<Object?>(
+        canPop: !_searchController.editing.value,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _searchController.endEditing();
+        },
+        child: scaffold,
       ),
     );
   }
@@ -115,18 +127,27 @@ class _SearchPageState extends State<SearchPage> {
       ),
       const SizedBox(width: 10),
     ],
-    title: TextField(
-      autofocus: true,
-      focusNode: _searchController.searchFocusNode,
-      controller: _searchController.controller,
-      textInputAction: TextInputAction.search,
-      onChanged: _searchController.onChange,
-      decoration: InputDecoration(
-        visualDensity: .standard,
-        hintText: _searchController.hintText ?? '搜索',
-        border: InputBorder.none,
+    title: RemoteFocusOutline(
+      enabled: Pref.tvMode,
+      child: Obx(
+        () => TextField(
+          autofocus: true,
+          readOnly: !_searchController.editing.value,
+          focusNode: _searchController.searchFocusNode,
+          controller: _searchController.controller,
+          textInputAction: TextInputAction.search,
+          onTap: _searchController.editSearch,
+          onChanged: _searchController.onChange,
+          decoration: InputDecoration(
+            visualDensity: .standard,
+            hintText:
+                _searchController.hintText ??
+                (Pref.tvMode ? '按确认键输入关键词' : '搜索'),
+            border: InputBorder.none,
+          ),
+          onSubmitted: (value) => _searchController.submit(),
+        ),
       ),
-      onSubmitted: (value) => _searchController.submit(),
     ),
   );
 
@@ -139,29 +160,32 @@ class _SearchPageState extends State<SearchPage> {
           ? SliverList.list(
               children: list
                   .map(
-                    (item) => InkWell(
-                      borderRadius: const .all(.circular(4)),
-                      onTap: () => _searchController.onClickKeyword(
-                        item.term!,
-                        clearSuggest: false,
-                      ),
-                      child: Padding(
-                        padding: const .only(left: 20, top: 9, bottom: 9),
-                        child: Text.rich(
-                          TextSpan(
-                            children: Em.regTitle(item.textRich)
-                                .map(
-                                  (e) => TextSpan(
-                                    text: e.text,
-                                    style: e.isEm
-                                        ? TextStyle(
-                                            fontWeight: .bold,
-                                            color: theme.colorScheme.primary,
-                                          )
-                                        : null,
-                                  ),
-                                )
-                                .toList(),
+                    (item) => RemoteFocusOutline(
+                      enabled: Pref.tvMode,
+                      child: InkWell(
+                        borderRadius: const .all(.circular(4)),
+                        onTap: () => _searchController.onClickKeyword(
+                          item.term!,
+                          clearSuggest: false,
+                        ),
+                        child: Padding(
+                          padding: const .only(left: 20, top: 9, bottom: 9),
+                          child: Text.rich(
+                            TextSpan(
+                              children: Em.regTitle(item.textRich)
+                                  .map(
+                                    (e) => TextSpan(
+                                      text: e.text,
+                                      style: e.isEm
+                                          ? TextStyle(
+                                              fontWeight: .bold,
+                                              color: theme.colorScheme.primary,
+                                            )
+                                          : null,
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
                           ),
                         ),
                       ),
@@ -353,7 +377,12 @@ class _SearchPageState extends State<SearchPage> {
                   addAutomaticKeepAlives: false,
                   addRepaintBoundaries: false,
                   childCount: list.length,
+                  findChildIndexCallback: (key) {
+                    final index = list.indexOf((key as ValueKey<String>).value);
+                    return index < 0 ? null : index;
+                  },
                   (context, index) => SearchText(
+                    key: ValueKey(list[index]),
                     text: list[index],
                     onTap: _searchController.onClickKeyword,
                     onLongPress: _searchController.onLongSelect,
@@ -420,7 +449,7 @@ class _SearchPageState extends State<SearchPage> {
       localFileName: () => 'search',
       onExport: () => jsonEncode(_searchController.historyList),
       onImport: (json) {
-        final list = List<String>.from(json);
+        final list = Set<String>.from(json).toList();
         _searchController.historyList.value = list;
         GStorage.historyWord.put('cacheList', list);
       },
@@ -438,6 +467,7 @@ class _SearchPageState extends State<SearchPage> {
           onClick: _searchController.onClickKeyword,
         ),
       Error(:final errMsg) => HttpError(
+        selectable: !Pref.tvMode,
         safeArea: false,
         errMsg: errMsg,
         onReload: isTrending

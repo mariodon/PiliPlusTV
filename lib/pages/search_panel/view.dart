@@ -4,6 +4,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/search/search_type.dart';
 import 'package:PiliPlus/models/search/result.dart';
 import 'package:PiliPlus/pages/search_panel/controller.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -75,8 +76,12 @@ abstract class CommonSearchPanelState<
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? buildList(response)
-            : HttpError(onReload: controller.onReload),
+            : HttpError(
+                onReload: controller.onReload,
+                selectable: !Pref.tvMode,
+              ),
       Error(:final errMsg) => HttpError(
+        selectable: !Pref.tvMode,
         errMsg: errMsg,
         onReload: controller.onReload,
       ),
