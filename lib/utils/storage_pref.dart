@@ -198,6 +198,7 @@ abstract final class Pref {
       )];
 
   static FullScreenMode get fullScreenMode {
+    if (tvMode) return .none;
     int? index = _setting.get(SettingBoxKey.fullScreenMode);
     if (index == null) {
       final FullScreenMode mode = horizontalScreen && DeviceUtils.isTablet
@@ -638,7 +639,11 @@ abstract final class Pref {
   static bool get optTabletNav =>
       _setting.get(SettingBoxKey.optTabletNav, defaultValue: true);
 
+  static bool get tvMode =>
+      _setting.get(SettingBoxKey.tvMode, defaultValue: DeviceUtils.isTV);
+
   static bool get horizontalScreen {
+    if (tvMode) return true;
     bool? horizontalScreen = _setting.get(SettingBoxKey.horizontalScreen);
     if (horizontalScreen == null) {
       final isTablet = DeviceUtils.isTablet;

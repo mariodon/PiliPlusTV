@@ -51,6 +51,15 @@ import 'package:material_ui/material_ui.dart' hide StatefulBuilder;
 import 'package:path/path.dart' as path;
 
 List<SettingsModel> get styleSettings => [
+  if (Platform.isAndroid)
+    SwitchModel(
+      title: 'TV 模式',
+      subtitle: '电视自动启用；横屏、侧边导航和遥控器播放器操作，修改后重启应用',
+      leading: const Icon(Icons.tv),
+      setKey: SettingBoxKey.tvMode,
+      defaultVal: Pref.tvMode,
+      needReboot: true,
+    ),
   if (PlatformUtils.isDesktop) ...[
     const SwitchModel(
       title: '显示窗口标题栏',
@@ -70,7 +79,9 @@ List<SettingsModel> get styleSettings => [
   if (Platform.isLinux) _useSSDModel(),
   SwitchModel(
     title: '横屏适配',
-    subtitle: '启用横屏布局与逻辑，平板、折叠屏等可开启；建议全屏方向设为【不改变当前方向】',
+    subtitle: Pref.tvMode
+        ? 'TV 模式固定横屏；关闭 TV 模式后此选项生效'
+        : '启用横屏布局与逻辑，平板、折叠屏等可开启；建议全屏方向设为【不改变当前方向】',
     leading: const Icon(Icons.phonelink_outlined),
     setKey: SettingBoxKey.horizontalScreen,
     defaultVal: Pref.horizontalScreen,

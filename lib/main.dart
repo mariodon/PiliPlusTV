@@ -4,6 +4,7 @@ import 'package:PiliPlus/build_config.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/widgets/back_detector.dart';
 import 'package:PiliPlus/common/widgets/custom_toast.dart';
+import 'package:PiliPlus/common/widgets/remote_back_handler.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/common/widgets/scale_app.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
@@ -105,10 +106,15 @@ void main() async {
   ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;
   await Future.wait([
     _initDownPath(),
+    DeviceUtils.init(),
     _initTmpPath(),
     CacheManager.ensureInitialized(),
     ?FontUtils.init(),
   ]);
+  if (Pref.tvMode) {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+  }
   Get
     ..lazyPut(AccountService.new)
     ..lazyPut(DownloadService.new);
@@ -142,7 +148,11 @@ void main() async {
   FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
 
   if (PlatformUtils.isMobile) {
-    SystemChrome.setEnabledSystemUIMode(.edgeToEdge);
+    if (Pref.tvMode) {
+      await hideSystemBar();
+    } else {
+      SystemChrome.setEnabledSystemUIMode(.edgeToEdge);
+    }
     SystemChrome.setSystemUIOverlayStyle(
       const SystemUiOverlayStyle(
         systemNavigationBarColor: Colors.transparent,
@@ -227,6 +237,7 @@ void main() async {
 }
 
 KeyEventResult _onKeyEvent(KeyEvent event) {
+  if (Pref.tvMode) return RemoteBackHandler.handle(event, _onBack);
   if (event is KeyDownEvent && event.logicalKey == .escape) {
     _onBack();
     return .handled;
@@ -237,6 +248,12 @@ KeyEventResult _onKeyEvent(KeyEvent event) {
 void _onBack() {
   if (SmartDialog.checkExist()) {
     SmartDialog.dismiss();
+    return;
+  }
+
+  if (Pref.tvMode) {
+    // Ask the top route: Get.routing can still point at the player under a popup.
+    Get.key.currentState?.maybePop();
     return;
   }
 
@@ -349,6 +366,12 @@ class MyApp extends StatelessWidget {
         child: child!,
       );
     }
+    child = Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+      },
+      child: child,
+    );
     if (PlatformUtils.isDesktop) {
       return BackDetector(
         onBack: _onBack,
