@@ -17,6 +17,7 @@ import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/player_bar.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/audio_video_progress_bar.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/models/common/sponsor_block/action_type.dart';
 import 'package:PiliPlus/models/common/sponsor_block/post_segment_model.dart';
@@ -47,8 +48,11 @@ import 'package:PiliPlus/plugin/pl_player/widgets/backward_seek.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/bottom_control.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/forward_seek.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/fullscreen_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/mpv_convert_webp.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/playback_speed_menu.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/tv_player_controls.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
@@ -64,6 +68,7 @@ import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:collection/collection.dart';
@@ -97,6 +102,8 @@ class PLVideoPlayer extends StatefulWidget {
     this.danmuWidget,
     this.showEpisodes,
     this.showViewPoints,
+    this.showDetails,
+    this.onTvBack,
     this.fill = Colors.black,
     this.alignment = Alignment.center,
     super.key,
@@ -112,6 +119,8 @@ class PLVideoPlayer extends StatefulWidget {
   final Widget? danmuWidget;
   final ugc.ShowEpisodes? showEpisodes;
   final VoidCallback? showViewPoints;
+  final VoidCallback? showDetails;
+  final VoidCallback? onTvBack;
   final Color fill;
   final Alignment alignment;
 
@@ -253,6 +262,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   void initState() {
     super.initState();
     addObserverMobile(this);
+    if (Pref.tvMode) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) plPlayerController.hideRemoteControls();
+      });
+    }
 
     _controlsListener = plPlayerController.showControls.listen(
       _onControlChanged,
@@ -263,6 +277,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     _animationController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 100),
+      value:
+          plPlayerController.showControls.value &&
+              !plPlayerController.controlsLock.value
+          ? 1
+          : 0,
     );
     videoController = plPlayerController.videoController!;
 
@@ -494,7 +513,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           final type = plPlayerController.superResolutionType.value;
           return PopupMenuButton<SuperResolutionType>(
             tooltip: '超分辨率',
-            requestFocus: false,
+            requestFocus: Pref.tvMode,
             initialValue: type,
             color: Colors.black.withValues(alpha: 0.8),
             itemBuilder: (context) {
@@ -593,7 +612,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           final fit = plPlayerController.videoFit.value;
           return PopupMenuButton<VideoFitType>(
             tooltip: '画面比例',
-            requestFocus: false,
+            requestFocus: Pref.tvMode,
             initialValue: fit,
             color: Colors.black.withValues(alpha: 0.8),
             itemBuilder: (context) {
@@ -632,7 +651,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           if (list != null && list.isNotEmpty) {
             return PopupMenuButton<String>(
               tooltip: '翻译',
-              requestFocus: false,
+              requestFocus: Pref.tvMode,
               initialValue: videoDetailController.currLang.value,
               onSelected: videoDetailController.setLanguage,
               color: Colors.black.withValues(alpha: 0.8),
@@ -678,7 +697,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             final val = videoDetailController.vttSubtitlesIndex.value;
             return PopupMenuButton<int>(
               tooltip: '字幕',
-              requestFocus: false,
+              requestFocus: Pref.tvMode,
               initialValue: val,
               color: Colors.black.withValues(alpha: 0.8),
               itemBuilder: (context) {
@@ -733,36 +752,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
       /// 播放速度
       BottomControlType.speed => Obx(
-        () => PopupMenuButton<double>(
-          tooltip: '倍速',
-          requestFocus: false,
-          initialValue: plPlayerController.playbackSpeed,
-          color: Colors.black.withValues(alpha: 0.8),
-          itemBuilder: (context) {
-            return plPlayerController.speedList
-                .map(
-                  (double speed) => PopupMenuItem<double>(
-                    height: 35,
-                    padding: const EdgeInsets.only(left: 30),
-                    value: speed,
-                    onTap: () => plPlayerController.setPlaybackSpeed(speed),
-                    child: Text(
-                      "${speed}X",
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                      semanticsLabel: "$speed倍速",
-                    ),
-                  ),
-                )
-                .toList();
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(
-              "${plPlayerController.playbackSpeed}X",
-              style: const TextStyle(color: Colors.white, fontSize: 13),
-              semanticsLabel: "${plPlayerController.playbackSpeed}倍速",
-            ),
-          ),
+        () => PlaybackSpeedMenu(
+          isTv: Pref.tvMode,
+          speed: plPlayerController.playbackSpeed,
+          speeds: plPlayerController.speedList,
+          onSelected: plPlayerController.setPlaybackSpeed,
         ),
       ),
 
@@ -781,7 +775,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           final availableQa = videoInfo.dash!.video!.availableVideoQualities;
           return PopupMenuButton<int>(
             tooltip: '画质',
-            requestFocus: false,
+            requestFocus: Pref.tvMode,
             initialValue: currentVideoQa.code,
             color: Colors.black.withValues(alpha: 0.8),
             itemBuilder: (context) {
@@ -843,21 +837,44 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       ),
 
       /// 全屏
-      BottomControlType.fullscreen => ComBtn(
-        width: widgetWidth,
-        height: 30,
-        tooltip: isFullScreen ? '退出全屏' : '全屏',
-        icon: isFullScreen
-            ? const Icon(Icons.fullscreen_exit, size: 24, color: Colors.white)
-            : const Icon(Icons.fullscreen, size: 24, color: Colors.white),
-        onTap: () =>
-            plPlayerController.triggerFullScreen(status: !isFullScreen),
-        onSecondaryTap: () => plPlayerController.triggerFullScreen(
-          status: !isFullScreen,
-          inAppFullScreen: true,
-        ),
-      ),
+      BottomControlType.fullscreen =>
+        Pref.tvMode && widget.showDetails != null
+            ? ComBtn(
+                width: 64,
+                focusLabel: 'player-details',
+                tooltip: '详情',
+                icon: const Text('详情', style: TextStyle(color: Colors.white)),
+                onTap: widget.showDetails,
+              )
+            : FullscreenButton(
+                width: widgetWidth,
+                isFullScreen: isFullScreen,
+                onChanged: (status) =>
+                    plPlayerController.triggerFullScreen(status: status),
+                onSecondaryTap: () => plPlayerController.triggerFullScreen(
+                  status: !isFullScreen,
+                  inAppFullScreen: true,
+                ),
+              ),
     };
+
+    Widget controlWithFocus(BottomControlType type) {
+      final control = progressWidget(type);
+      if (!Pref.tvMode) return control;
+      return switch (type) {
+        BottomControlType.superResolution ||
+        BottomControlType.fit ||
+        BottomControlType.aiTranslate ||
+        BottomControlType.subtitle ||
+        BottomControlType.speed ||
+        BottomControlType.qa => RemoteFocusOutline(
+          decoration: RemoteFocusOutline.playerDecoration,
+          position: DecorationPosition.background,
+          child: control,
+        ),
+        _ => control,
+      };
+    }
 
     final isNotFileSource = !plPlayerController.isFileSource;
 
@@ -884,11 +901,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     return PlayerBar(
       left: Row(
         mainAxisSize: .min,
-        children: userSpecifyItemLeft.map(progressWidget).toList(),
+        children: userSpecifyItemLeft.map(controlWithFocus).toList(),
       ),
       right: Row(
         mainAxisSize: .min,
-        children: userSpecifyItemRight.map(progressWidget).toList(),
+        children: userSpecifyItemRight.map(controlWithFocus).toList(),
       ),
     );
   }
@@ -1971,6 +1988,40 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           }),
       ],
     );
+    if (Pref.tvMode) {
+      return Obx(
+        () => TvPlayerControls(
+          visible: plPlayerController.showControls.value,
+          onShow: () {
+            if (plPlayerController.controlsLock.value) {
+              plPlayerController.onLockControl(false);
+            }
+            plPlayerController.controls = true;
+          },
+          onHide: plPlayerController.hideRemoteControls,
+          onTogglePlay: plPlayerController.onDoubleTapCenter,
+          onBoost: isLive ? null : plPlayerController.setLongPressStatus,
+          onSeekBackward: isLive
+              ? null
+              : () => plPlayerController.seekRelative(
+                  -plPlayerController.fastForBackwardDuration,
+                ),
+          onSeekForward: isLive
+              ? null
+              : () => plPlayerController.seekRelative(
+                  plPlayerController.fastForBackwardDuration,
+                ),
+          onActiveChanged: (active) {
+            plPlayerController.remoteControlsActive = active;
+          },
+          onBack: widget.onTvBack ??
+              (isFullScreen
+                  ? () => plPlayerController.triggerFullScreen(status: false)
+                  : null),
+          child: child,
+        ),
+      );
+    }
     if (PlatformUtils.isDesktop) {
       return Obx(
         () => MouseRegion(

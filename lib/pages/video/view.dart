@@ -4,7 +4,6 @@ import 'dart:math';
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
-import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
@@ -47,12 +46,14 @@ import 'package:PiliPlus/pages/video/view_point/view.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/pages/video/widgets/intro_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/player_focus.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_route.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
@@ -68,6 +69,7 @@ import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, clampDouble;
@@ -111,6 +113,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   // dart format on
 
   bool get autoExitFullscreen =>
+      !Pref.tvMode &&
       videoDetailController.plPlayerController.autoExitFullscreen;
 
   bool get autoPlayEnable =>
@@ -148,6 +151,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     super.initState();
 
     videoDetailController = Get.put(VideoDetailController(), tag: heroTag);
+    if (Pref.tvMode) {
+      videoDetailController.plPlayerController.isFullScreen.value = true;
+      hideSystemBar();
+    }
 
     introController = _initIntroCtr();
 
@@ -319,7 +326,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       ..addStatusLister(playerListener)
       ..addPositionListener(positionListener);
     if (plPlayerController.preInitPlayer) {
-      if (plPlayerController.autoEnterFullScreen) {
+      if (!Pref.tvMode && plPlayerController.autoEnterFullScreen) {
         plPlayerController.triggerFullScreen();
       }
       return plPlayerController.play();
@@ -1107,7 +1114,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                         ),
                       ],
                     ),
-                    onPressed: Get.back,
+                    onPressed: Pref.tvMode ? _onTvBack : Get.back,
                   ),
                 ),
                 SizedBox(
@@ -1130,6 +1137,11 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                         videoDetailController.plPlayerController.onCloseAll,
                   ),
                 ),
+                if (Pref.tvMode)
+                  TextButton(
+                    onPressed: showTvDetails,
+                    child: const Text('视频详情'),
+                  ),
                 const Spacer(),
                 _moreBtn(
                   Colors.white,
@@ -1146,7 +1158,17 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           Positioned(
             right: 12,
             top: height - 70,
-            child: const PlayIcon(),
+            child: Pref.tvMode
+                ? ComBtn(
+                    autofocus: true,
+                    focusLabel: 'player-play',
+                    tooltip: '播放',
+                    width: 64,
+                    height: 48,
+                    onTap: handlePlay,
+                    icon: const PlayIcon(),
+                  )
+                : const PlayIcon(),
           ),
         ],
       );
@@ -1204,21 +1226,40 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     required double width,
     required double height,
     bool isPipMode = false,
-  }) => popScope(
-    key: videoDetailController.videoPlayerKey,
-    canPop:
-        !isFullScreen &&
-        !videoDetailController.plPlayerController.isDesktopPip &&
-        (videoDetailController.horizontalScreen || isPortrait),
-    onPopInvokedWithResult:
-        videoDetailController.plPlayerController.onPopInvokedWithResult,
-    child: Obx(
-      () =>
-          !videoDetailController.videoState.value ||
-              !videoDetailController.autoPlay ||
-              plPlayerController?.videoController == null
-          ? const SizedBox.shrink()
-          : PLVideoPlayer(
+  }) => Obx(
+    () => VideoRouteBackScope(
+      key: videoDetailController.videoPlayerKey,
+      isTv: Pref.tvMode,
+      controlsVisible: videoDetailController.plPlayerController.showControls.value,
+      phoneCanPop:
+          !isFullScreen &&
+          !videoDetailController.plPlayerController.isDesktopPip &&
+          (videoDetailController.horizontalScreen || isPortrait),
+      hideControls: videoDetailController.plPlayerController.hideRemoteControls,
+      onPopInvokedWithResult:
+          videoDetailController.plPlayerController.onPopInvokedWithResult,
+      child: Obx(
+        () =>
+            !videoDetailController.videoState.value ||
+                !videoDetailController.autoPlay ||
+                plPlayerController?.videoController == null
+            ? Pref.tvMode && videoDetailController.autoPlay
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const CircularProgressIndicator(),
+                          const SizedBox(height: 16),
+                          TextButton(
+                            autofocus: true,
+                            onPressed: showTvDetails,
+                            child: const Text('视频详情'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : const SizedBox.shrink()
+            : PLVideoPlayer(
               maxWidth: width,
               maxHeight: height,
               plPlayerController: plPlayerController!,
@@ -1245,8 +1286,11 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                       ),
                     ),
               showEpisodes: showEpisodes,
+              showDetails: Pref.tvMode ? showTvDetails : null,
+              onTvBack: Pref.tvMode ? _onTvBack : null,
               showViewPoints: showViewPoints,
             ),
+      ),
     ),
   );
 
@@ -1261,7 +1305,15 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   @override
   Widget build(BuildContext context) {
     Widget child;
-    if (videoDetailController.plPlayerController.isPipMode) {
+    if (Pref.tvMode) {
+      child = TvVideoSurface(
+        onBack: _onTvBack,
+        builder: (context, constraints) => videoPlayer(
+          width: constraints.maxWidth,
+          height: constraints.maxHeight,
+        ),
+      );
+    } else if (videoDetailController.plPlayerController.isPipMode) {
       child = plPlayer(width: maxWidth, height: maxHeight, isPipMode: true);
     } else if (!videoDetailController.horizontalScreen) {
       child = childWhenDisabled;
@@ -1473,6 +1525,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                   () => NetworkImgLayer(
                     type: .emote,
                     quality: 60,
+                    fit: Pref.tvMode ? BoxFit.contain : BoxFit.cover,
                     src: videoDetailController.cover.value,
                     width: width,
                     height: height,
@@ -1837,8 +1890,114 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     heroTag: heroTag,
   );
 
+  void _onTvBack() {
+    Navigator.of(context).maybePop();
+  }
+
+  Future<void> _showTvPanel({
+    required String title,
+    required Widget child,
+  }) => showDialog<void>(
+    context: context,
+    builder: (_) => Theme(
+      data: theme,
+      child: TvVideoPanel(title: title, child: child),
+    ),
+  );
+
+  void showTvDetails() {
+    if (!videoDetailController.isFileSource && videoDetailController.isUgc) {
+      // The phone introduction's touch-only title normally expands this.
+      ugcIntroController.expand.value = true;
+    }
+    bool comments = false;
+    showDialog<void>(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (context, setPanelState) => Theme(
+          data: theme,
+          child: Obx(() {
+            final ugc = !videoDetailController.isFileSource &&
+                    videoDetailController.isUgc
+                ? ugcIntroController.videoDetail.value
+                : null;
+            return TvVideoPanel(
+              title: videoDetailController.videoState.value
+                  ? '视频详情'
+                  : '视频详情（加载中）',
+              scrollController: comments
+                  ? _videoReplyController.scrollController
+                  : videoDetailController.effectiveIntroScrollCtr,
+              actions: [
+                TextButton(
+                  autofocus: true,
+                  onPressed: () => setPanelState(() => comments = false),
+                  child: const Text('简介'),
+                ),
+                if (videoDetailController.showReply)
+                  TextButton(
+                    onPressed: () => setPanelState(() => comments = true),
+                    child: const Text('评论'),
+                  ),
+                if (ugc?.owner?.mid case final mid?)
+                  TextButton(
+                    onPressed: () => onShowMemberPage(mid),
+                    child: const Text('UP 主'),
+                  ),
+                if (ugc?.hasParts == true)
+                  TextButton(
+                    onPressed: () => showEpisodes(type: EpisodeType.part),
+                    child: const Text('分 P'),
+                  ),
+                if (ugc?.hasSeason == true)
+                  TextButton(
+                    onPressed: () => showEpisodes(type: EpisodeType.season),
+                    child: const Text('合集'),
+                  ),
+                if (!videoDetailController.isFileSource &&
+                    !videoDetailController.isUgc) ...[
+                  TextButton(
+                    onPressed: () => showIntroDetail(
+                      pgcIntroController.pgcItem,
+                      null,
+                    ),
+                    child: const Text('番剧详情'),
+                  ),
+                  TextButton(
+                    onPressed: () => showEpisodes(type: EpisodeType.pgc),
+                    child: const Text('选集'),
+                  ),
+                ],
+                if (videoDetailController.isPlayAll)
+                  TextButton(
+                    onPressed: showEpisodes,
+                    child: const Text('播放列表'),
+                  ),
+              ],
+              child: comments
+                  ? videoReplyPanel()
+                  : videoIntro(
+                      width: maxWidth,
+                      height: maxHeight,
+                      isHorizontal: true,
+                      needRelated: false,
+                    ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
   // ai总结
   void showAiBottomSheet() {
+    if (Pref.tvMode) {
+      _showTvPanel(
+        title: 'AI 总结',
+        child: AiConclusionPanel(item: ugcIntroController.aiConclusionResult!),
+      );
+      return;
+    }
     videoDetailController.childKey.currentState?.showBottomSheet(
       constraints: const BoxConstraints(),
       (context) =>
@@ -1850,6 +2009,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     PgcInfoModel videoDetail,
     List<VideoTagItem>? videoTags,
   ) {
+    if (Pref.tvMode) {
+      _showTvPanel(
+        title: '番剧详情',
+        child: PgcIntroPanel(item: videoDetail, videoTags: videoTags),
+      );
+      return;
+    }
     videoDetailController.childKey.currentState?.showBottomSheet(
       constraints: const BoxConstraints(),
       (context) => PgcIntroPanel(
@@ -1869,11 +2035,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       type: type,
       episodeType: episodeType,
       isSidePanel: false,
-      enableSlide: !isModal,
+      enableSlide: !Pref.tvMode && !isModal,
       onReverse: () => onReversePlay(isSeason: type == .season),
       introController: introController,
     );
-    if (isModal) {
+    if (Pref.tvMode) {
+      _showTvPanel(title: type.title, child: child);
+    } else if (isModal) {
       PageUtils.showVideoBottomSheet(context, child: child);
     } else {
       videoDetailController.childKey.currentState?.showBottomSheet(
@@ -1962,6 +2130,17 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   }
 
   void onShowMemberPage(int? mid) {
+    if (Pref.tvMode) {
+      _showTvPanel(
+        title: 'UP 主',
+        child: HorizontalMemberPage(
+          mid: mid,
+          videoDetailController: videoDetailController,
+          ugcIntroController: ugcIntroController,
+        ),
+      );
+      return;
+    }
     videoDetailController.childKey.currentState?.showBottomSheet(
       constraints: const BoxConstraints(),
       dragHeight: 100,

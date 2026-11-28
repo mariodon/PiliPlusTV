@@ -1,6 +1,9 @@
 import 'package:PiliPlus/common/widgets/custom_arc.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ActionItem extends StatelessWidget {
@@ -84,6 +87,32 @@ class ActionItem extends StatelessWidget {
             : child,
       ),
     );
+    if (Pref.tvMode) {
+      child = RemoteFocusOutline(
+        child: Focus(
+          canRequestFocus: false,
+          onKeyEvent: _isThumbsUp
+              ? (_, event) {
+                  if (event.logicalKey != LogicalKeyboardKey.enter &&
+                      event.logicalKey != LogicalKeyboardKey.numpadEnter &&
+                      event.logicalKey != LogicalKeyboardKey.select &&
+                      event.logicalKey != LogicalKeyboardKey.gameButtonA &&
+                      event.logicalKey != LogicalKeyboardKey.space) {
+                    return KeyEventResult.ignored;
+                  }
+                  // InkWell's keyboard activation only invokes onTap, whereas
+                  // Like uses the pointer down/up lifecycle for short taps.
+                  if (event is KeyDownEvent && !event.synthesized) {
+                    onStartTriple!();
+                    onCancelTriple!(true);
+                  }
+                  return KeyEventResult.handled;
+                }
+              : null,
+          child: child,
+        ),
+      );
+    }
     return expand ? Expanded(child: child) : child;
   }
 

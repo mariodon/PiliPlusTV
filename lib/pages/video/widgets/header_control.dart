@@ -1695,8 +1695,12 @@ class HeaderControlState extends State<HeaderControl>
                       size: 15,
                       color: Colors.white,
                     ),
-                    onPressed: () =>
-                        plPlayerController.onPopInvokedWithResult(false, null),
+                    onPressed: Pref.tvMode
+                        ? () => Navigator.of(context).maybePop()
+                        : () => plPlayerController.onPopInvokedWithResult(
+                            false,
+                            null,
+                          ),
                   ),
                 ),
                 if (!plPlayerController.isDesktopPip &&

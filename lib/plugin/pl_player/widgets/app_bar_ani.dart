@@ -49,19 +49,28 @@ class AppBarAni extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SlideTransition(
-      position: controller.drive(isTop ? _topPos : _bottomPos),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: isTop ? _topDecoration : _bottomDecoration,
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, child) => ExcludeFocus(
+        excluding:
+            controller.status == AnimationStatus.dismissed ||
+            controller.status == AnimationStatus.reverse,
+        child: child!,
+      ),
+      child: SlideTransition(
+        position: controller.drive(isTop ? _topPos : _bottomPos),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: isTop ? _topDecoration : _bottomDecoration,
+          ),
+          child: removeSafeArea
+              ? child
+              : ViewSafeArea(
+                  left: isFullScreen,
+                  right: isFullScreen,
+                  child: child,
+                ),
         ),
-        child: removeSafeArea
-            ? child
-            : ViewSafeArea(
-                left: isFullScreen,
-                right: isFullScreen,
-                child: child,
-              ),
       ),
     );
   }

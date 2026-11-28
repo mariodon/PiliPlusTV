@@ -609,6 +609,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void _onOrientationChanged(OrientationParams param) {
+    if (Pref.tvMode) return;
     _orientation = param.orientation;
     if (Platform.isIOS && !visible) return;
     if (controlsLock.value) return;
@@ -651,7 +652,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   // 添加一个私有构造函数
   PlPlayerController._() {
-    if (PlatformUtils.isMobile && !DeviceUtils.isChromeOS) {
+    if (PlatformUtils.isMobile && !DeviceUtils.isChromeOS && !Pref.tvMode) {
       _orientationListener = NativeDeviceOrientationPlatform.instance
           .onOrientationChanged(
             checkIsAutoRotate: checkIsAutoRotate,
@@ -1194,6 +1195,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
+  Future<void>? seekRelative(Duration offset) {
+    final player = videoPlayerController;
+    if (player == null || isLive) return null;
+    return seekTo(
+      (player.state.position + offset).clamp(Duration.zero, player.state.duration),
+    );
+  }
+
   /// 设置倍速
   Future<void> setPlaybackSpeed(double speed) async {
     lastPlaybackSpeed = playbackSpeed;
@@ -1245,11 +1254,25 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   bool tripling = false;
 
+  // A remote-selected control must not disappear while navigating/activating it.
+  bool remoteControlsActive = false;
+
+  /// Explicit dismissal overrides the remote focus hold used by the hide timer.
+  void hideRemoteControls() {
+    remoteControlsActive = false;
+    controls = false;
+  }
+
   /// 隐藏控制条
   void hideTaskControls() {
     _timer?.cancel();
+    // TV controls own their idle timeout, including popup and key-hold pauses.
+    if (Pref.tvMode) return;
     _timer = Timer(showControlDuration, () {
-      if (!isSeeking.value && !tripling && hoverDx == null) {
+      if (!remoteControlsActive &&
+          !isSeeking.value &&
+          !tripling &&
+          hoverDx == null) {
         controls = false;
       }
       _timer = null;
@@ -1310,7 +1333,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   /// 读取fit
   var _prefFit = VideoFitType.values[Pref.cacheVideoFit];
   void _initVideoFit() {
-    if (_prefFit == .fill && _isVertical) {
+    if (Pref.tvMode || (_prefFit == .fill && _isVertical)) {
       videoFit.value = .contain;
     } else {
       videoFit.value = _prefFit;
@@ -1326,6 +1349,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   set controls(bool visible) {
+    if (!visible && remoteControlsActive) return;
     showControls.value = visible;
     _timer?.cancel();
     if (visible) {
@@ -1501,6 +1525,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     bool isManualFS = true,
   }) async {
     if (isDesktopPip) return;
+    // TV playback routes own a permanent fullscreen surface and layered Back.
+    if (Pref.tvMode) return;
     if (isFullScreen.value == status) return;
 
     if (_fsProcessing) return;

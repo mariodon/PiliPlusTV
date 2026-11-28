@@ -8,6 +8,7 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/services.dart'
     show KeyDownEvent, KeyUpEvent, LogicalKeyboardKey, HardwareKeyboard;
@@ -44,6 +45,9 @@ class PlayerFocus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // TV input belongs exclusively to TvPlayerControls and the visible modal.
+    // Legacy letter shortcuts include account mutations (G, Q/R, W, E).
+    if (Pref.tvMode) return child;
     return Focus(
       autofocus: true,
       onKeyEvent: (node, event) {

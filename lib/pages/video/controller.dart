@@ -47,6 +47,7 @@ import 'package:PiliPlus/pages/video/note/view.dart';
 import 'package:PiliPlus/pages/video/post_panel/view.dart';
 import 'package:PiliPlus/pages/video/send_danmaku/view.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_route.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/heart_beat_type.dart';
@@ -124,7 +125,7 @@ class VideoDetailController extends GetxController
   late VideoDecodeFormatType currentDecodeFormats;
 
   // 是否开始自动播放 存在多p的情况下，第二p需要为true
-  final RxBool _autoPlay = Pref.autoPlayEnable.obs;
+  final RxBool _autoPlay = (Pref.tvMode || Pref.autoPlayEnable).obs;
 
   final videoPlayerKey = GlobalKey();
   final childKey = GlobalKey<MiniScaffoldState>();
@@ -170,6 +171,8 @@ class VideoDetailController extends GetxController
 
   bool get showReply => isFileSource
       ? false
+      : Pref.tvMode
+      ? true
       : isUgc
       ? plPlayerController.showVideoReply
       : plPlayerController.showBangumiReply;
@@ -497,7 +500,7 @@ class VideoDetailController extends GetxController
   }
 
   void showMediaListPanel(BuildContext context) {
-    if (mediaList.isNotEmpty) {
+    if (mediaList.isNotEmpty || (Pref.tvMode && isPlayAll)) {
       Widget panel() => MediaListPanel(
         mediaList: mediaList,
         onChangeEpisode: (episode) {
@@ -541,7 +544,17 @@ class VideoDetailController extends GetxController
               }
             : null,
       );
-      if (plPlayerController.isFullScreen.value || showVideoSheet) {
+      if (Pref.tvMode) {
+        showDialog<void>(
+          context: context,
+          builder: (_) => Theme(
+            data: plPlayerController.darkVideoPage
+                ? ThemeUtils.darkTheme
+                : Theme.of(context),
+            child: TvVideoPanel(title: watchLaterTitle, child: panel()),
+          ),
+        );
+      } else if (plPlayerController.isFullScreen.value || showVideoSheet) {
         PageUtils.showVideoBottomSheet(
           context,
           child: plPlayerController.darkVideoPage
@@ -746,7 +759,7 @@ class VideoDetailController extends GetxController
         (plPlayerController.preInitPlayer && !plPlayerController.processing) &&
             (isFileSource
                 ? true
-                : videoPlayerKey.currentState?.mounted == true)) {
+                : videoPlayerKey.currentContext?.mounted == true)) {
       return playerInit(
         autoFullScreenFlag: autoFullScreenFlag && _autoPlay.value,
       );
@@ -793,7 +806,7 @@ class VideoDetailController extends GetxController
       width: firstVideo.width,
       height: firstVideo.height,
       volume: volume,
-      autoFullScreenFlag: autoFullScreenFlag,
+      autoFullScreenFlag: !Pref.tvMode && autoFullScreenFlag,
       rotate: _rotate,
     );
 
@@ -965,7 +978,7 @@ class VideoDetailController extends GetxController
           SmartDialog.showToast('视频资源不存在');
           _autoPlay.value = false;
           videoState.value = false;
-          if (plPlayerController.isFullScreen.value) {
+          if (!Pref.tvMode && plPlayerController.isFullScreen.value) {
             plPlayerController.triggerFullScreen(status: false);
           }
           return;
@@ -1016,7 +1029,7 @@ class VideoDetailController extends GetxController
     } else {
       _autoPlay.value = false;
       videoState.value = false;
-      if (plPlayerController.isFullScreen.value) {
+      if (!Pref.tvMode && plPlayerController.isFullScreen.value) {
         plPlayerController.triggerFullScreen(status: false);
       }
       result.toast();
