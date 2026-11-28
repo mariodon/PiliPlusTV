@@ -9,6 +9,7 @@ import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
+import 'package:PiliPlus/pages/main/widgets/home_navigation.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
@@ -32,6 +33,7 @@ class MainApp extends StatefulWidget {
 class _MainAppState extends PopScopeState<MainApp>
     with RouteAware, RouteAwareMixin, WidgetsBindingObserver {
   final _mainController = Get.put(MainController());
+  final _settingsFocus = FocusNode(debugLabel: 'home-settings');
   late EdgeInsets _padding;
   late ColorScheme _colorScheme;
   Brightness? _brightness;
@@ -71,9 +73,8 @@ class _MainAppState extends PopScopeState<MainApp>
         );
       }
     }
-    if (!_mainController.useSideBar) {
-      _mainController.useBottomNav = MediaQuery.isPortraitOf(context);
-    }
+    _mainController.useBottomNav =
+        !_mainController.useSideBar && MediaQuery.isPortraitOf(context);
   }
 
   @override
@@ -104,6 +105,7 @@ class _MainAppState extends PopScopeState<MainApp>
 
   @override
   void dispose() {
+    _settingsFocus.dispose();
     if (Platform.isMacOS) {
       HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     }
@@ -236,7 +238,9 @@ class _MainAppState extends PopScopeState<MainApp>
 
   Widget _sideBar() {
     if (_mainController.navigationBars.length > 1) {
-      if (MediaQuery.isTabletOf(context) && _mainController.optTabletNav) {
+      if (!_mainController.tvMode &&
+          MediaQuery.isTabletOf(context) &&
+          _mainController.optTabletNav) {
         return Padding(
           padding: const .only(top: 25),
           child: MediaQuery.removePadding(
@@ -290,6 +294,7 @@ class _MainAppState extends PopScopeState<MainApp>
       return Obx(
         () => NavigationRail(
           groupAlignment: 0.5,
+          scrollable: _mainController.tvMode,
           labelType: _mainController.hideSideBarLabel ? .none : .selected,
           leading: userAndSearchVertical(),
           backgroundColor: Colors.transparent,
@@ -316,19 +321,32 @@ class _MainAppState extends PopScopeState<MainApp>
 
   @override
   Widget build(BuildContext context) {
+    final pages = [
+      for (final (index, type) in _mainController.navigationBars.indexed)
+        if (_mainController.tvMode)
+          Obx(
+            key: ValueKey(type),
+            () => HomeNavigationPage(
+              active: _mainController.selectedIndex.value == index,
+              child: type.page,
+            ),
+          )
+        else
+          type.page,
+    ];
     Widget child;
     if (_mainController.mainTabBarView) {
       child = TabBarView(
         controller: _mainController.controller,
         physics: const NeverScrollableScrollPhysics(),
         scrollDirection: _mainController.useBottomNav ? .horizontal : .vertical,
-        children: _mainController.navigationBars.map((i) => i.page).toList(),
+        children: pages,
       );
     } else {
       child = PageView(
         controller: _mainController.controller,
         physics: const NeverScrollableScrollPhysics(),
-        children: _mainController.navigationBars.map((i) => i.page).toList(),
+        children: pages,
       );
     }
 
@@ -354,7 +372,14 @@ class _MainAppState extends PopScopeState<MainApp>
             ),
           ),
         ),
-        child: _sideBar(),
+        child: _mainController.tvMode
+            ? Theme(
+                data: Theme.of(context).copyWith(
+                  focusColor: _colorScheme.primary.withValues(alpha: 0.35),
+                ),
+                child: _sideBar(),
+              )
+            : _sideBar(),
       );
       padding = .only(top: _padding.top, right: _padding.right);
     }
@@ -366,6 +391,12 @@ class _MainAppState extends PopScopeState<MainApp>
         body: Padding(padding: padding, child: child),
       ),
     );
+    if (_mainController.tvMode) {
+      child = HomeNavigation(
+        fallbackFocusNode: _settingsFocus,
+        child: child,
+      );
+    }
 
     if (PlatformUtils.isMobile) {
       return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -406,6 +437,10 @@ class _MainAppState extends PopScopeState<MainApp>
   Widget userAndSearchVertical() {
     return Column(
       children: [
+        if (_mainController.tvMode) ...[
+          HomeSettingsButton(focusNode: _settingsFocus),
+          const SizedBox(height: 8),
+        ],
         userAvatar(colorScheme: _colorScheme, mainController: _mainController),
         const SizedBox(height: 8),
         msgBadge(_mainController),

@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 const double _kMaxLabelTextScaleFactor = 1.3;
@@ -56,10 +57,10 @@ class FloatingNavigationBar extends StatelessWidget {
   final EdgeInsetsGeometry? labelPadding;
   final double bottomPadding;
 
-  VoidCallback _handleTap(int index) {
+  VoidCallback? _handleTap(int index) {
     return onDestinationSelected != null
         ? () => onDestinationSelected!(index)
-        : () {};
+        : null;
   }
 
   @override
@@ -160,6 +161,7 @@ class FloatingNavigationDestination extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final info = _NavigationDestinationInfo.of(context);
+    final enabled = this.enabled && info.onTap != null;
     const selectedState = <WidgetState>{WidgetState.selected};
     const unselectedState = <WidgetState>{};
     const disabledState = <WidgetState>{WidgetState.disabled};
@@ -276,18 +278,55 @@ class _NavigationDestinationBuilder extends StatefulWidget {
 class _NavigationDestinationBuilderState
     extends State<_NavigationDestinationBuilder> {
   final GlobalKey iconKey = GlobalKey();
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final info = _NavigationDestinationInfo.of(context);
 
-    final child = GestureDetector(
-      behavior: .opaque,
-      onTap: widget.enabled ? info.onTap : null,
-      child: _NavigationBarDestinationLayout(
-        icon: widget.buildIcon(context),
-        iconKey: iconKey,
-        label: widget.buildLabel(context),
+    final enabled = widget.enabled && info.onTap != null;
+    final child = Focus(
+      canRequestFocus: enabled,
+      skipTraversal: !enabled,
+      onFocusChange: (focused) => setState(() => _focused = focused),
+      onKeyEvent: (_, event) {
+        if (enabled &&
+            event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.enter ||
+                event.logicalKey == LogicalKeyboardKey.select ||
+                event.logicalKey == LogicalKeyboardKey.space)) {
+          info.onTap!();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        selected: info.index == info.selectedIndex,
+        label: widget.label,
+        excludeSemantics: true,
+        onTap: enabled ? info.onTap : null,
+        child: GestureDetector(
+          behavior: .opaque,
+          onTap: enabled ? info.onTap : null,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: _kBorderRadius,
+              border: _focused && enabled
+                  ? Border.all(
+                      color: ColorScheme.of(context).primary,
+                      width: 3,
+                    )
+                  : null,
+            ),
+            child: _NavigationBarDestinationLayout(
+              icon: widget.buildIcon(context),
+              iconKey: iconKey,
+              label: widget.buildLabel(context),
+            ),
+          ),
+        ),
       ),
     );
     if (info.labelBehavior == .alwaysShow) {
@@ -332,7 +371,7 @@ class _NavigationDestinationInfo extends InheritedWidget {
 
   final WidgetStateProperty<Color?>? overlayColor;
 
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   final WidgetStateProperty<TextStyle?>? labelTextStyle;
 
