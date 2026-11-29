@@ -198,6 +198,8 @@ void main() {
     testWidgets('held seeking cannot mutate accounts; visible details require explicit confirmation', (tester) async {
       final intro = _Intro();
       final seeks = <Duration>[];
+      var seekCommits = 0;
+      var seekCancels = 0;
       var playToggles = 0;
       var danmaku = 0;
       var visible = false;
@@ -211,8 +213,9 @@ void main() {
           onHide: () => setState(() => visible = false),
           onTogglePlay: () => playToggles++,
           onActiveChanged: (_) {},
-          onSeekBackward: () => seeks.add(const Duration(seconds: -7)),
-          onSeekForward: () => seeks.add(const Duration(seconds: 7)),
+          onSeek: seeks.add,
+          onSeekCommit: () => seekCommits++,
+          onSeekCancel: () => seekCancels++,
           child: Center(
             child: TextButton(
               onPressed: () => showDialog<void>(
@@ -235,14 +238,22 @@ void main() {
       await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
       await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(seeks, [
+        const Duration(seconds: 10),
+        const Duration(seconds: 30),
+        const Duration(seconds: 30),
+      ]);
+      expect(seekCommits, 0);
       for (final key in [LogicalKeyboardKey.keyG, LogicalKeyboardKey.keyQ, LogicalKeyboardKey.keyR]) {
         await _press(tester, key);
       }
       await tester.pump(const Duration(milliseconds: 400));
-      expect(seeks, [const Duration(seconds: 7), const Duration(seconds: 7)]);
+      expect(seekCancels, 1);
       expect(intro.effects, isEmpty);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
-      expect(seeks, [const Duration(seconds: 7), const Duration(seconds: 7)]);
+      expect(seekCommits, 0);
 
       await _press(tester, LogicalKeyboardKey.contextMenu);
       await _press(tester, LogicalKeyboardKey.select);
@@ -262,10 +273,12 @@ void main() {
       await _press(tester, LogicalKeyboardKey.arrowLeft);
       await _press(tester, LogicalKeyboardKey.select);
       expect(seeks, [
-        const Duration(seconds: 7),
-        const Duration(seconds: 7),
-        const Duration(seconds: -7),
+        const Duration(seconds: 10),
+        const Duration(seconds: 30),
+        const Duration(seconds: 30),
+        const Duration(seconds: -10),
       ]);
+      expect(seekCommits, 1);
       expect(playToggles, 1);
       expect(intro.effects, ['follow']);
       expect(danmaku, 0);

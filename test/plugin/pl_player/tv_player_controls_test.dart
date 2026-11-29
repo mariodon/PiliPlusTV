@@ -25,6 +25,8 @@ void main() {
     var playing = false;
     var active = false;
     var seekSeconds = 0;
+    var previewSeconds = 0;
+    var seekCommits = 0;
     var details = 0;
     var exits = 0;
     late StateSetter update;
@@ -41,8 +43,12 @@ void main() {
                 onShow: () => setState(() => visible = true),
                 onHide: () => setState(() => visible = false),
                 onTogglePlay: togglePlay,
-                onSeekBackward: () => seekSeconds -= 7,
-                onSeekForward: () => seekSeconds += 7,
+                onSeek: (delta) => previewSeconds += delta.inSeconds,
+                onSeekCommit: () {
+                  seekSeconds = previewSeconds;
+                  seekCommits++;
+                },
+                onSeekCancel: () => previewSeconds = seekSeconds,
                 onActiveChanged: (value) => active = value,
                 onBack: () => exits++,
                 child: Visibility(
@@ -80,16 +86,20 @@ void main() {
     await press(tester, LogicalKeyboardKey.select);
     expect(playing, isFalse);
     await press(tester, LogicalKeyboardKey.arrowRight);
-    expect(seekSeconds, 7);
+    expect(seekSeconds, 10);
+    expect(seekCommits, 1);
     expect(visible, isFalse);
     expect(playing, isFalse);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
-    expect(seekSeconds, 0);
+    expect(previewSeconds, 0);
+    expect(seekSeconds, 10);
     await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
-    expect(seekSeconds, -7);
+    expect(previewSeconds, 0);
+    expect(seekCommits, 1);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pump();
-    expect(seekSeconds, -7);
+    expect(seekSeconds, 0);
+    expect(seekCommits, 2);
     expect(visible, isFalse);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
     await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
@@ -105,7 +115,8 @@ void main() {
     expect(playing, isFalse);
     await press(tester, LogicalKeyboardKey.arrowRight);
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'player-details');
-    expect(seekSeconds, -7);
+    expect(seekSeconds, 0);
+    expect(seekCommits, 2);
     await press(tester, LogicalKeyboardKey.enter);
     expect(details, 1);
     await press(tester, LogicalKeyboardKey.goBack);

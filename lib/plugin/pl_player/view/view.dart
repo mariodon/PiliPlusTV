@@ -53,6 +53,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/mpv_convert_webp.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/playback_speed_menu.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/tv_player_controls.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/tv_seek_feedback.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
@@ -1705,23 +1706,30 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             child: Obx(
               () {
                 final showControls = plPlayerController.showControls.value;
+                final seekTarget = Pref.tvMode
+                    ? plPlayerController.remoteSeek.target.value
+                    : null;
                 final bool offstage;
-                switch (plPlayerController.progressType) {
-                  case .alwaysShow:
-                    offstage = showControls;
-                  case .alwaysHide:
-                    if (!plPlayerController.isSeeking.value) {
-                      return const SizedBox.shrink();
-                    }
-                    offstage = showControls;
-                  case .onlyShowFullScreen:
-                    offstage =
-                        showControls ||
-                        (!isFullScreen && !plPlayerController.isSeeking.value);
-                  case .onlyHideFullScreen:
-                    offstage =
-                        showControls ||
-                        (isFullScreen && !plPlayerController.isSeeking.value);
+                if (seekTarget != null) {
+                  offstage = showControls;
+                } else {
+                  switch (plPlayerController.progressType) {
+                    case .alwaysShow:
+                      offstage = showControls;
+                    case .alwaysHide:
+                      if (!plPlayerController.isSeeking.value) {
+                        return const SizedBox.shrink();
+                      }
+                      offstage = showControls;
+                    case .onlyShowFullScreen:
+                      offstage =
+                          showControls ||
+                          (!isFullScreen && !plPlayerController.isSeeking.value);
+                    case .onlyHideFullScreen:
+                      offstage =
+                          showControls ||
+                          (isFullScreen && !plPlayerController.isSeeking.value);
+                  }
                 }
                 return Offstage(
                   offstage: offstage,
@@ -1731,7 +1739,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     children: [
                       Obx(
                         () => ProgressBar(
-                          progress: plPlayerController.progress,
+                          progress: seekTarget?.inSeconds ??
+                              plPlayerController.progress,
                           buffered: plPlayerController.buffered.value,
                           total: plPlayerController.duration.value,
                           progressBarColor: primary,
@@ -1929,6 +1938,24 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           }
         }),
 
+        if (Pref.tvMode && !isLive)
+          Positioned(
+            left: 32,
+            right: 32,
+            bottom: 28,
+            child: Obx(() {
+              final target = plPlayerController.remoteSeek.target.value;
+              return target == null
+                  ? const SizedBox.shrink()
+                  : TvSeekFeedback(
+                      target: target,
+                      total: Duration(
+                        milliseconds: plPlayerController.durationInMilliseconds,
+                      ),
+                    );
+            }),
+          ),
+
         /// 点击 快进/快退
         if (!isLive)
           Obx(() {
@@ -2001,16 +2028,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           onHide: plPlayerController.hideRemoteControls,
           onTogglePlay: plPlayerController.onDoubleTapCenter,
           onBoost: isLive ? null : plPlayerController.setLongPressStatus,
-          onSeekBackward: isLive
-              ? null
-              : () => plPlayerController.seekRelative(
-                  -plPlayerController.fastForBackwardDuration,
-                ),
-          onSeekForward: isLive
-              ? null
-              : () => plPlayerController.seekRelative(
-                  plPlayerController.fastForBackwardDuration,
-                ),
+          onSeek: isLive ? null : plPlayerController.previewRemoteSeek,
+          onSeekCommit: isLive ? null : plPlayerController.commitRemoteSeek,
+          onSeekCancel: isLive ? null : plPlayerController.cancelRemoteSeek,
           onActiveChanged: (active) {
             plPlayerController.remoteControlsActive = active;
           },

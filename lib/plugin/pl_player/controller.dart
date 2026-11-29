@@ -26,6 +26,7 @@ import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/heart_beat_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
+import 'package:PiliPlus/plugin/pl_player/models/tv_seek_preview.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
@@ -76,6 +77,9 @@ typedef PlayOwner = ({String tag, Type? type});
 class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   Player? _videoPlayerController;
   VideoController? _videoController;
+  TvSeekPreview? _remoteSeek;
+  TvSeekPreview get remoteSeek => _remoteSeek ??= TvSeekPreview();
+  int _mediaGeneration = 0;
 
   static PlPlayerController? _instance;
 
@@ -726,6 +730,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     int? rotate,
   }) async {
     try {
+      _mediaGeneration++;
+      cancelRemoteSeek();
       _processing = true;
       this.isLive = isLive;
       _videoType = videoType ?? VideoType.ugc;
@@ -1077,6 +1083,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       /// position
       stream.position.listen((Duration position) {
+        _remoteSeek?.updatePlayback(
+          position,
+          buffering: isBuffering.value,
+        );
         final posInSeconds = position.inSeconds;
 
         if (posInSeconds != this.position.value) {
@@ -1102,6 +1112,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       }),
       stream.buffering.listen((bool buffering) {
         isBuffering.value = buffering;
+        _remoteSeek?.updatePlayback(player.state.position, buffering: buffering);
         if (!playerStatus.isCompleted) {
           _stopWakeLockTimer();
           _updatePlaybackState();
@@ -1182,26 +1193,51 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 跳转至指定位置
   Future<void> seekTo(Duration position) async {
-    if (_playerCount == 0) return;
+    cancelRemoteSeek();
+    await _seekTo(position);
+  }
+
+  Future<bool> _seekTo(Duration position) async {
+    final player = _videoPlayerController;
+    if (_playerCount == 0 || player == null) return false;
+    final generation = _mediaGeneration;
 
     _heartDuration = position.inSeconds;
 
     danmakuController?.clear();
     try {
-      await _videoPlayerController?.seek(position);
+      await player.seek(position);
+      if (_playerCount == 0 ||
+          generation != _mediaGeneration ||
+          !identical(player, _videoPlayerController)) {
+        return false;
+      }
       _updateIOSPip(position);
+      return true;
     } catch (e) {
       if (kDebugMode) debugPrint('seek failed: $e');
+      return false;
     }
   }
 
-  Future<void>? seekRelative(Duration offset) {
+  /// Remote input edits feedback without asking the decoder to seek.
+  void previewRemoteSeek(Duration offset) {
     final player = videoPlayerController;
-    if (player == null || isLive) return null;
-    return seekTo(
-      (player.state.position + offset).clamp(Duration.zero, player.state.duration),
-    );
+    if (player == null || isLive || !dataStatus.loaded) return;
+    remoteSeek
+      ..updatePlayback(player.state.position, buffering: isBuffering.value)
+      ..preview(
+        offset,
+        position: player.state.position,
+        total: Duration(milliseconds: durationInMilliseconds),
+      );
   }
+
+  Future<void> commitRemoteSeek() async {
+    await _remoteSeek?.commit(_seekTo);
+  }
+
+  void cancelRemoteSeek() => _remoteSeek?.cancel();
 
   /// 设置倍速
   Future<void> setPlaybackSpeed(double speed) async {
@@ -1671,6 +1707,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     // 每次减1，最后销毁
     resetScreenRotation();
     cancelLongPressTimer();
+    cancelRemoteSeek();
     if (!_isCloseAll && _playerCount > 1) {
       _playerCount -= 1;
       _heartDuration = 0;
@@ -1678,6 +1715,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     _playerCount = 0;
+    _mediaGeneration++;
+    _remoteSeek?.dispose();
+    _remoteSeek = null;
     if (removeSafeArea) {
       showSystemBar();
     }

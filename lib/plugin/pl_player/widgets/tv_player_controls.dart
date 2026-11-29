@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// Hidden controls use playback shortcuts; visible controls use directional
 /// focus navigation. Visibility and player lifetime remain with the caller.
+/// Hidden horizontal presses preview 10 seconds; holding for 400 ms previews
+/// 30-second steps every 100 ms. Only a genuine release commits the seek.
 class TvPlayerControls extends StatefulWidget {
   const TvPlayerControls({
     super.key,
@@ -17,8 +19,9 @@ class TvPlayerControls extends StatefulWidget {
     required this.onActiveChanged,
     required this.child,
     this.onBack,
-    this.onSeekBackward,
-    this.onSeekForward,
+    this.onSeek,
+    this.onSeekCommit,
+    this.onSeekCancel,
     this.onBoost,
   });
 
@@ -28,8 +31,9 @@ class TvPlayerControls extends StatefulWidget {
   final VoidCallback onTogglePlay;
   final ValueChanged<bool> onActiveChanged;
   final VoidCallback? onBack;
-  final VoidCallback? onSeekBackward;
-  final VoidCallback? onSeekForward;
+  final ValueChanged<Duration>? onSeek;
+  final VoidCallback? onSeekCommit;
+  final VoidCallback? onSeekCancel;
   final ValueChanged<bool>? onBoost;
   final Widget child;
 
@@ -44,6 +48,10 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
   bool _routeCurrent = false;
   Timer? _holdTimer;
   Timer? _hideTimer;
+  Timer? _seekTimer;
+  LogicalKeyboardKey? _seekKey;
+  bool _seekFeedback = false;
+  int _seekGeneration = 0;
   bool _resumed = true;
   LogicalKeyboardKey? _confirmKey;
   FocusNode? _confirmFocus;
@@ -76,6 +84,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
       });
     } else if (!current) {
       _hideTimer?.cancel();
+      _cancelSeek(afterFrame: true);
       _cancelConfirmAfterFrame();
     }
     _routeCurrent = current;
@@ -101,6 +110,80 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
 
   void _onConfirmFocusChanged() {
     if (_confirmFocus?.hasPrimaryFocus != true) _cancelConfirm();
+  }
+
+  bool get _canSeek =>
+      mounted &&
+      !widget.visible &&
+      widget.onSeek != null &&
+      _focus.hasFocus &&
+      _routeCurrent &&
+      _resumed;
+
+  void _stopSeek() {
+    _seekTimer?.cancel();
+    _seekTimer = null;
+    _seekKey = null;
+  }
+
+  void _cancelSeek({bool afterFrame = false}) {
+    // Stop input immediately, even when the UI callback cannot run in build.
+    _stopSeek();
+    if (!_seekFeedback) return;
+    _seekFeedback = false;
+    final generation = ++_seekGeneration;
+    final cancel = widget.onSeekCancel;
+    if (afterFrame) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (generation == _seekGeneration) cancel?.call();
+      });
+    } else {
+      cancel?.call();
+    }
+  }
+
+  void _repeatSeek() {
+    if (!_canSeek || _seekKey == null) {
+      _cancelSeek();
+      return;
+    }
+    widget.onSeek!(
+      _seekKey == LogicalKeyboardKey.arrowLeft
+          ? const Duration(seconds: -30)
+          : const Duration(seconds: 30),
+    );
+  }
+
+  void _handleSeek(KeyEvent event) {
+    if (event is KeyUpEvent) {
+      if (event.logicalKey != _seekKey) return;
+      if (event.synthesized || !_canSeek) {
+        _cancelSeek();
+      } else {
+        _stopSeek();
+        widget.onSeekCommit?.call();
+      }
+      return;
+    }
+    // OS repeats never start or accelerate a gesture after cancellation.
+    if (event is! KeyDownEvent || event.synthesized || !_canSeek) return;
+    // A direction switch preserves the target and restarts the hold delay.
+    _stopSeek();
+    _seekFeedback = true;
+    ++_seekGeneration;
+    _seekKey = event.logicalKey;
+    _seekTimer = Timer(const Duration(milliseconds: 400), () {
+      _seekTimer = Timer.periodic(
+        const Duration(milliseconds: 100),
+        (_) => _repeatSeek(),
+      );
+      _repeatSeek();
+    });
+    widget.onSeek!(
+      event.logicalKey == LogicalKeyboardKey.arrowLeft
+          ? const Duration(seconds: -10)
+          : const Duration(seconds: 10),
+    );
   }
 
   void _handleConfirm(KeyEvent event) {
@@ -130,6 +213,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _resumed = state == AppLifecycleState.resumed;
     if (!_resumed) {
+      _cancelSeek();
       _cancelConfirm();
     }
     _restartHideTimer();
@@ -137,6 +221,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
 
   void _updateActive() {
     if (!_focus.hasFocus) {
+      _cancelSeek();
       _cancelConfirm();
     }
     final active = widget.visible && _focus.hasFocus;
@@ -151,8 +236,10 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
   void didUpdateWidget(TvPlayerControls oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.visible != oldWidget.visible) {
+      _cancelSeek(afterFrame: true);
       _cancelConfirmAfterFrame();
     }
+    if (widget.onSeek == null) _cancelSeek(afterFrame: true);
     if (!widget.visible) _hideTimer?.cancel();
     if (!widget.visible && oldWidget.visible && _focus.hasFocus) {
       _focus.requestFocus();
@@ -218,6 +305,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
 
   void _hideControls() {
     _hideTimer?.cancel();
+    _cancelSeek();
     _cancelConfirm();
     if (_active) {
       _active = false;
@@ -230,9 +318,14 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     // A popup owns its own navigation, even while a transition retains focus.
     if (!_resumed || ModalRoute.of(context)?.isCurrent == false) {
+      _cancelSeek();
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.arrowLeft &&
+        key != LogicalKeyboardKey.arrowRight) {
+      _cancelSeek();
+    }
     if (key == LogicalKeyboardKey.contextMenu) {
       _cancelConfirm();
       if (event is KeyUpEvent && !event.synthesized) {
@@ -256,16 +349,10 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
       if (!widget.visible &&
           (direction == TraversalDirection.left ||
               direction == TraversalDirection.right)) {
-        if ((event is KeyDownEvent || event is KeyRepeatEvent) &&
-            !event.synthesized) {
-          if (direction == TraversalDirection.left) {
-            widget.onSeekBackward?.call();
-          } else {
-            widget.onSeekForward?.call();
-          }
-        }
+        _handleSeek(event);
         return KeyEventResult.handled;
       }
+      _cancelSeek();
       if (event is KeyDownEvent || event is KeyRepeatEvent) {
         if (!widget.visible || node.hasPrimaryFocus) {
           _showAndFocus();
@@ -308,8 +395,16 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
   }
 
   @override
+  void deactivate() {
+    // Ancestor UI may be rebuilding; input must stop before it is detached.
+    _cancelSeek(afterFrame: true);
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     _hideTimer?.cancel();
+    _cancelSeek(afterFrame: true);
     HardwareKeyboard.instance.removeHandler(_onActivity);
     _cancelConfirm();
     WidgetsBinding.instance.removeObserver(this);

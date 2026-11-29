@@ -20,6 +20,8 @@ class _VideoState extends State<_Video> {
   bool playing = true;
   double speed = 1.5;
   int position = 30;
+  int? seekTarget;
+  int seekCommits = 0;
 
   void load() => setState(() => loaded = true);
   void toggle() => setState(() => playing = !playing);
@@ -47,8 +49,17 @@ class _VideoState extends State<_Video> {
               onHide: () => setState(() => visible = false),
               onTogglePlay: toggle,
               onBoost: (boost) => setState(() => speed = boost ? 3 : 1.5),
-              onSeekBackward: () => setState(() => position -= 10),
-              onSeekForward: () => setState(() => position += 10),
+              onSeek: (delta) => setState(() {
+                seekTarget = (seekTarget ?? position) + delta.inSeconds;
+              }),
+              onSeekCommit: () => setState(() {
+                position = seekTarget!;
+                seekCommits++;
+              }),
+              onSeekCancel: () {
+                // Cancellation may arrive after this route has been removed.
+                if (mounted) setState(() => seekTarget = null);
+              },
               onActiveChanged: (_) {},
               onBack: () => Navigator.of(context).maybePop(),
               child: Offstage(
@@ -251,6 +262,42 @@ void main() {
     expect(find.text('视频列表'), findsOneWidget);
     expect(find.byType(TvVideoSurface), findsNothing);
     expect(app.exits.value, 0);
+  });
+
+  testWidgets('held seeking previews rapidly and submits once on release', (
+    tester,
+  ) async {
+    final app = await openVideo(tester);
+    final video = app.video.currentState!..load();
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    expect(video.seekTarget, 40);
+    expect(video.position, 30);
+    await tester.pump(const Duration(milliseconds: 399));
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    expect(video.seekTarget, 40);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(video.seekTarget, 70);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    expect(video.seekTarget, 100);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(video.seekTarget, 130);
+    expect(video.position, 30);
+    expect(video.seekCommits, 0);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+    expect(video.position, 130);
+    expect(video.seekCommits, 1);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(video.seekTarget, 130);
+    expect(video.seekCommits, 1);
+    await press(tester, LogicalKeyboardKey.contextMenu);
+    expect(video.seekTarget, isNull);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(video.position, 130);
+    expect(video.seekCommits, 1);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'player-details');
   });
 
   testWidgets('holding confirm boosts without pausing and restores on release', (
