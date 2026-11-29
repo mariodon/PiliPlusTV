@@ -9,6 +9,8 @@ import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/refresh_indicator.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
+import 'package:PiliPlus/common/widgets/remote_scroll_navigation.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart'
@@ -39,6 +41,7 @@ import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -98,16 +101,18 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   }
 
   ScrollableState? _scrollable;
+  final _contentScrollController = ScrollController();
 
   @override
   void dispose() {
     _scrollable = null;
+    _contentScrollController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return SelectionTapRegionSurface(
+    final child = SelectionTapRegionSurface(
       /// apply `lib/scripts/scrollable.patch`
       isScrolling: () => _scrollable?.shouldIgnorePointer ?? false,
       child: SimpleScaffold(
@@ -122,6 +127,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
         ),
       ),
     );
+    return Pref.tvMode ? RemoteScrollNavigation(child: child) : child;
   }
 
   void _onEdit() {
@@ -439,22 +445,33 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
     padding = padding / 4;
     final flex = controller.ratio[0].toInt();
     final flex1 = controller.ratio[1].toInt();
+    Widget content = CustomScrollView(
+      controller: Pref.tvMode ? _contentScrollController : null,
+      primary: !Pref.tvMode,
+      slivers: [
+        SliverPadding(
+          padding: .only(
+            left: padding,
+            bottom: this.padding.bottom + 100,
+          ),
+          sliver: _buildDynPanel(),
+        ),
+      ],
+    );
+    if (Pref.tvMode) {
+      content = RemoteFocusOutline(
+        child: RemoteScrollNavigation(
+          readingController: _contentScrollController,
+          autofocus: true,
+          child: content,
+        ),
+      );
+    }
     final child = Row(
       children: [
         Expanded(
           flex: flex,
-          child: CustomScrollView(
-            primary: true,
-            slivers: [
-              SliverPadding(
-                padding: .only(
-                  left: padding,
-                  bottom: this.padding.bottom + 100,
-                ),
-                sliver: _buildDynPanel(),
-              ),
-            ],
-          ),
+          child: content,
         ),
         Expanded(
           flex: flex1,

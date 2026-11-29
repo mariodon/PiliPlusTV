@@ -4,6 +4,8 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
+import 'package:PiliPlus/common/widgets/remote_scroll_navigation.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show ReplyInfo, MainListReply;
@@ -14,6 +16,7 @@ import 'package:PiliPlus/pages/common/reply/vote/reply_vote_item.dart';
 import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -69,6 +72,29 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    if (Pref.tvMode) {
+      return Column(
+        children: [
+          _buildHeader(isTv: true),
+          Expanded(
+            child: RemoteScrollNavigation(
+              child: refreshIndicator(
+                onRefresh: controller.onRefresh,
+                isClampingScrollPhysics: widget.isNested,
+                child: CustomScrollView(
+                  controller: widget.isNested ? null : controller.scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  key: const PageStorageKey(_VideoReplyPanelState),
+                  slivers: [
+                    Obx(() => _buildBody(controller.loadingState.value)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     return fabAnimWrapper(
       child: refreshIndicator(
         onRefresh: controller.onRefresh,
@@ -81,37 +107,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
             slivers: [
               SliverFloatingHeaderWidget(
                 backgroundColor: colorScheme.surface,
-                child: Padding(
-                  padding: const .fromLTRB(12, 2.5, 6, 2.5),
-                  child: Obx(() {
-                    final sortType = controller.sortType.value;
-                    return Row(
-                      mainAxisAlignment: .spaceBetween,
-                      children: [
-                        Text(
-                          sortType.desc,
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                        TextButton.icon(
-                          style: Style.buttonStyle,
-                          onPressed: controller.queryBySort,
-                          icon: Icon(
-                            Icons.sort,
-                            size: 16,
-                            color: colorScheme.secondary,
-                          ),
-                          label: Text(
-                            sortType.descShort,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: colorScheme.secondary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  }),
-                ),
+                child: _buildHeader(),
               ),
               Obx(() => _buildBody(controller.loadingState.value)),
             ],
@@ -125,15 +121,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
               ),
               child: FloatingActionButton(
                 heroTag: null,
-                onPressed: () {
-                  feedBack();
-                  controller.onReply(
-                    null,
-                    oid: controller.videoCtr.aid,
-                    replyType: controller.replyType,
-                    mentionItem: controller.mentionItem,
-                  );
-                },
+                onPressed: _onReply,
                 tooltip: '发表评论',
                 child: const Icon(Icons.reply),
               ),
@@ -141,6 +129,53 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
           ),
         ),
       ),
+    );
+  }
+
+  void _onReply() {
+    feedBack();
+    controller.onReply(
+      null,
+      oid: controller.videoCtr.aid,
+      replyType: controller.replyType,
+      mentionItem: controller.mentionItem,
+    );
+  }
+
+  Widget _buildHeader({bool isTv = false}) {
+    return Padding(
+      padding: const .fromLTRB(12, 2.5, 6, 2.5),
+      child: Obx(() {
+        final sortType = controller.sortType.value;
+        final sortButton = TextButton.icon(
+          style: Style.buttonStyle,
+          onPressed: controller.queryBySort,
+          icon: Icon(Icons.sort, size: 16, color: colorScheme.secondary),
+          label: Text(
+            sortType.descShort,
+            style: TextStyle(fontSize: 13, color: colorScheme.secondary),
+          ),
+        );
+        return Row(
+          mainAxisAlignment: .spaceBetween,
+          children: [
+            Text(sortType.desc, style: const TextStyle(fontSize: 13)),
+            if (isTv) ...[
+              const Spacer(),
+              RemoteFocusOutline(
+                child: TextButton.icon(
+                  onPressed: _onReply,
+                  icon: const Icon(Icons.reply),
+                  label: const Text('发表评论'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              RemoteFocusOutline(child: sortButton),
+            ] else
+              sortButton,
+          ],
+        );
+      }),
     );
   }
 

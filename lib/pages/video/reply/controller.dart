@@ -8,11 +8,14 @@ import 'package:PiliPlus/pages/common/reply/reply_controller.dart';
 import 'package:PiliPlus/pages/common/reply/vote/reply_vote_mixin.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/reply_reply/view.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_route.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/widgets.dart' show BoxConstraints, WidgetsBinding;
 import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart' show showDialog;
 
 class VideoReplyController extends ReplyController<MainListReply>
     with
@@ -63,6 +66,25 @@ class VideoReplyController extends ReplyController<MainListReply>
   }
 
   void replyReply(ReplyInfo replyItem, int? id) {
+    if (Pref.tvMode) {
+      showDialog<void>(
+        context: Get.context!,
+        builder: (_) => TvVideoPanel(
+          title: '评论详情',
+          child: VideoReplyReplyPanel(
+            enableSlide: false,
+            id: id,
+            oid: replyItem.oid.toInt(),
+            rpid: replyItem.id.toInt(),
+            firstFloor: replyItem.replyControl.isNote ? null : replyItem,
+            replyType: videoCtr.videoType.replyType,
+            isVideoDetail: true,
+            upMid: upMid,
+          ),
+        ),
+      );
+      return;
+    }
     videoCtr.childKey.currentState?.showBottomSheet(
       constraints: const BoxConstraints(),
       (context) => VideoReplyReplyPanel(

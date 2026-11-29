@@ -6,6 +6,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('text controls stay centered inside their focus target', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: Center(
+        child: ComBtn(
+          width: 64,
+          autofocus: true,
+          onTap: () {},
+          icon: const Text('详情'),
+        ),
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.text('详情')),
+      tester.getCenter(find.byType(ComBtn)),
+    );
+  });
+
   testWidgets('adjacent popup outlines track focus without changing bounds', (
     tester,
   ) async {

@@ -17,12 +17,14 @@ import 'package:material_ui/material_ui.dart';
 class PgcIntroPanel extends CommonSlidePage {
   final PgcInfoModel item;
   final List<VideoTagItem>? videoTags;
+  final bool embedded;
 
   const PgcIntroPanel({
     super.key,
     required this.item,
     super.enableSlide,
     this.videoTags,
+    this.embedded = false,
   });
 
   @override
@@ -76,12 +78,14 @@ class _IntroDetailState extends State<PgcIntroPanel>
                   },
                 ),
               ),
-              IconButton(
-                tooltip: '关闭',
-                icon: const Icon(Icons.close, size: 20),
-                onPressed: Get.back,
-              ),
-              const SizedBox(width: 2),
+              if (!widget.embedded) ...[
+                IconButton(
+                  tooltip: '关闭',
+                  icon: const Icon(Icons.close, size: 20),
+                  onPressed: Get.back,
+                ),
+                const SizedBox(width: 2),
+              ],
             ],
           ),
           Expanded(

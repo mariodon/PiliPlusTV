@@ -215,6 +215,43 @@ void main() {
     );
   });
 
+  testWidgets('TV panel overrides phone dialog width and keeps actions visible', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(960, 540));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(
+        dialogTheme: const DialogThemeData(
+          constraints: BoxConstraints(maxWidth: 420),
+        ),
+      ),
+      home: Builder(builder: (context) => TextButton(
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (_) => TvVideoPanel(
+            title: '视频详情',
+            actions: [
+              for (final label in ['简介', '评论', 'UP 主', '合集'])
+                TextButton(onPressed: () {}, child: Text(label)),
+            ],
+            child: const Text('简介内容'),
+          ),
+        ),
+        child: const Text('打开'),
+      )),
+    ));
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    final dialog = tester.widget<Dialog>(find.byType(Dialog));
+    final panel = tester.getRect(find.byWidget(dialog.child!));
+    expect(panel.width, greaterThan(800));
+    for (final label in ['简介', '评论', 'UP 主', '合集']) {
+      expect(panel.contains(tester.getCenter(find.text(label))), isTrue);
+    }
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('简介内容'), findsNothing);
+  });
+
   testWidgets('Menu dismisses an explicitly opened details panel on release', (tester) async {
     final controls = ValueNotifier(false);
     addTearDown(controls.dispose);

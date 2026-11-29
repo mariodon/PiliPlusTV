@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/remote_back_handler.dart';
 import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
+import 'package:PiliPlus/common/widgets/remote_scroll_navigation.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart' show popScope;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -132,13 +133,13 @@ class TvVideoPanel extends StatelessWidget {
         SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
         SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
       },
-      child: FocusTraversalGroup(
-        policy: ReadingOrderTraversalPolicy(),
+      child: RemoteScrollNavigation(
         child: Dialog(
           insetPadding: const EdgeInsets.all(24),
+          constraints: const BoxConstraints(maxWidth: 1000),
           child: SizedBox(
             width: 1000,
-            height: MediaQuery.sizeOf(context).height * 0.85,
+            height: MediaQuery.sizeOf(context).height * 0.9,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -150,28 +151,35 @@ class TvVideoPanel extends StatelessWidget {
                         child: Text(title, style: Theme.of(context).textTheme.titleLarge),
                       ),
                       if (scrollController != null) ...[
-                        IconButton(
-                          tooltip: '向上翻页',
-                          onPressed: () => _scroll(-1),
-                          icon: const Icon(Icons.keyboard_double_arrow_up),
+                        RemoteFocusOutline(
+                          child: IconButton(
+                            tooltip: '向上翻页',
+                            onPressed: () => _scroll(-1),
+                            icon: const Icon(Icons.keyboard_double_arrow_up),
+                          ),
                         ),
-                        IconButton(
-                          tooltip: '向下翻页',
-                          onPressed: () => _scroll(1),
-                          icon: const Icon(Icons.keyboard_double_arrow_down),
+                        RemoteFocusOutline(
+                          child: IconButton(
+                            tooltip: '向下翻页',
+                            onPressed: () => _scroll(1),
+                            icon: const Icon(Icons.keyboard_double_arrow_down),
+                          ),
                         ),
                       ],
-                      IconButton(
-                        autofocus: actions.isEmpty,
-                        tooltip: '关闭',
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(Icons.close),
+                      RemoteFocusOutline(
+                        child: IconButton(
+                          autofocus: actions.isEmpty,
+                          tooltip: '关闭',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: const Icon(Icons.close),
+                        ),
                       ),
                     ],
                   ),
                   if (actions.isNotEmpty)
                     Wrap(
-                      spacing: 12,
+                      spacing: 8,
+                      runSpacing: 4,
                       children: [
                         for (final action in actions)
                           RemoteFocusOutline(child: action),

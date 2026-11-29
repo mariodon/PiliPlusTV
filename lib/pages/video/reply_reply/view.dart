@@ -4,6 +4,8 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
+import 'package:PiliPlus/common/widgets/remote_scroll_navigation.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/simple_colored_box.dart';
@@ -16,9 +18,11 @@ import 'package:PiliPlus/pages/common/reply/reply_footer_mixin.dart';
 import 'package:PiliPlus/pages/common/slide/common_slide_page.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
 import 'package:PiliPlus/pages/video/reply_reply/controller.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_route.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/extension/widget_ext.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:fixnum/fixnum.dart' show Int64;
@@ -110,7 +114,9 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final scrollSontroller = PrimaryScrollController.of(context);
+    final scrollSontroller = Pref.tvMode
+        ? PrimaryScrollController.maybeOf(context)
+        : PrimaryScrollController.of(context);
     controller
       ..didChangeDependencies(context)
       ..nestedController = scrollSontroller is ExtendedNestedScrollController
@@ -142,6 +148,9 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
 
   @override
   Widget buildPage() {
+    if (Pref.tvMode && !enableSlide) {
+      return RemoteScrollNavigation(child: buildList());
+    }
     Widget child() => enableSlide ? slideList() : buildList();
     return SimpleColoredBox(
       color: theme.canvasColor,
@@ -260,7 +269,9 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                     : const SizedBox.shrink();
               },
             ),
-            IconButton(
+            RemoteFocusOutline(
+              enabled: Pref.tvMode,
+              child: IconButton(
               visualDensity: .compact,
               onPressed: () {
                 if (controller.replyTree.rawValue != null) {
@@ -303,6 +314,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
               color: colorScheme.outline,
               tooltip: '线程化展示',
             ),
+            ),
             Expanded(
               child: Obx(
                 () => LinearProgressIndicator(
@@ -314,7 +326,9 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                 ),
               ),
             ),
-            TextButton.icon(
+            RemoteFocusOutline(
+              enabled: Pref.tvMode,
+              child: TextButton.icon(
               style: Style.buttonStyle,
               onPressed: controller.queryBySort,
               icon: Icon(Icons.sort, size: 16, color: colorScheme.secondary),
@@ -324,6 +338,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                   style: TextStyle(fontSize: 13, color: colorScheme.secondary),
                 ),
               ),
+            ),
             ),
           ],
         ),
@@ -426,6 +441,24 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
   }
 
   void _showDialogue(BuildContext context, ReplyInfo replyItem) {
+    if (Pref.tvMode) {
+      showDialog<void>(
+        context: context,
+        builder: (_) => TvVideoPanel(
+          title: '对话列表',
+          child: VideoReplyReplyPanel(
+            enableSlide: false,
+            oid: replyItem.oid.toInt(),
+            rpid: replyItem.root.toInt(),
+            dialog: replyItem.dialog.toInt(),
+            replyType: widget.replyType,
+            isVideoDetail: true,
+            upMid: widget.upMid ?? controller.upMid,
+          ),
+        ),
+      );
+      return;
+    }
     MiniScaffold.of(context).showBottomSheet(
       constraints: const BoxConstraints(),
       (context) => VideoReplyReplyPanel(

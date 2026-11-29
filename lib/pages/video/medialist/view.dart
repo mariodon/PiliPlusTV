@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -23,6 +24,8 @@ import 'package:material_ui/material_ui.dart';
 class MediaListPanel extends CommonSlidePage {
   const MediaListPanel({
     super.key,
+    super.enableSlide,
+    this.embedded = false,
     required this.mediaList,
     required this.onChangeEpisode,
     this.panelTitle,
@@ -35,6 +38,7 @@ class MediaListPanel extends CommonSlidePage {
     this.onDelete,
   });
 
+  final bool embedded;
   final RxList<MediaListItemModel> mediaList;
   final ValueChanged<BaseEpisodeItem> onChangeEpisode;
   final String? panelTitle;
@@ -58,6 +62,7 @@ class _MediaListPanelState extends State<MediaListPanel>
   late final int itemIndex;
   @override
   int get itemCount => widget.mediaList.length;
+  late bool _desc = widget.desc;
 
   @override
   void initState() {
@@ -97,28 +102,35 @@ class _MediaListPanelState extends State<MediaListPanel>
               children: [
                 const SizedBox(width: 16),
                 Expanded(
-                  child: Text(
-                    widget.panelTitle ?? '稍后再看',
-                    style: const TextStyle(fontSize: 16),
-                  ),
+                  child: widget.embedded
+                      ? const Text('选择视频', style: TextStyle(fontSize: 16))
+                      : Text(
+                          widget.panelTitle ?? '稍后再看',
+                          style: const TextStyle(fontSize: 16),
+                        ),
                 ),
                 iconButton(
                   iconSize: 20,
-                  tooltip: widget.desc ? '顺序播放' : '倒序播放',
-                  icon: widget.desc
+                  tooltip: _desc ? '顺序播放' : '倒序播放',
+                  icon: _desc
                       ? const Icon(MdiIcons.sortAscending)
                       : const Icon(MdiIcons.sortDescending),
                   onPressed: () {
-                    Get.back();
+                    if (widget.embedded) {
+                      setState(() => _desc = !_desc);
+                    } else {
+                      Get.back();
+                    }
                     widget.onReverse();
                   },
                 ),
-                iconButton(
-                  iconSize: 20,
-                  tooltip: '关闭',
-                  icon: const Icon(Icons.close),
-                  onPressed: Get.back,
-                ),
+                if (!widget.embedded)
+                  iconButton(
+                    iconSize: 20,
+                    tooltip: '关闭',
+                    icon: const Icon(Icons.close),
+                    onPressed: Get.back,
+                  ),
                 const SizedBox(width: 14),
               ],
             ),
@@ -148,7 +160,8 @@ class _MediaListPanelState extends State<MediaListPanel>
         SliverPadding(
           padding: EdgeInsets.only(
             top: 7,
-            bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
+            bottom: MediaQuery.viewPaddingOf(context).bottom +
+                (widget.embedded ? 12 : 100),
           ),
           sliver: Obx(
             () => SliverFixedExtentList.builder(
@@ -162,7 +175,10 @@ class _MediaListPanelState extends State<MediaListPanel>
                 }
                 final item = widget.mediaList[index];
                 final isCurr = item.bvid == widget.bvid;
-                return _buildItem(index, item, isCurr, showDelBtn);
+                final child = _buildItem(index, item, isCurr, showDelBtn);
+                return widget.embedded
+                    ? RemoteFocusOutline(child: child)
+                    : child;
               },
             ),
           ),
@@ -195,7 +211,7 @@ class _MediaListPanelState extends State<MediaListPanel>
                 SmartDialog.showToast('不支持播放该类型视频');
                 return;
               }
-              Get.back();
+              if (!widget.embedded) Get.back();
               widget.onChangeEpisode(item);
             },
             onLongPress: onLongPress,

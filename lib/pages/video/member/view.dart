@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/refresh_indicator.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show platformAlwaysClampingPhysics;
 import 'package:PiliPlus/common/widgets/sliver/sliver_pinned_header.dart';
@@ -30,6 +31,7 @@ import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,32 +42,44 @@ class HorizontalMemberPage extends StatefulWidget {
     required this.mid,
     required this.videoDetailController,
     required this.ugcIntroController,
+    this.embedded = false,
   });
 
   final dynamic mid;
   final VideoDetailController videoDetailController;
   final UgcIntroController ugcIntroController;
+  final bool embedded;
 
   @override
   State<HorizontalMemberPage> createState() => _HorizontalMemberPageState();
 }
 
 class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
+  static int _nextEmbeddedControllerId = 0;
+  late final String _controllerTag;
+  late final bool _ownsController = widget.embedded;
   late final HorizontalMemberPageController _controller;
   late final account = Accounts.main;
   late final String _bvid;
   late ColorScheme colorScheme;
   late final _isRefreshing = RxBool(false);
+  final _sortFocus = FocusNode(debugLabel: 'Member video sorting');
 
   @override
   void initState() {
     super.initState();
+    // A panel owns its scroll position, even when the same UP is open twice.
+    _controllerTag = _ownsController
+        ? '${widget.videoDetailController.heroTag}:member:${widget.mid}:'
+              '${_nextEmbeddedControllerId++}'
+        : widget.videoDetailController.heroTag;
     _controller = Get.put(
       HorizontalMemberPageController(
         mid: widget.mid,
         currAid: widget.videoDetailController.aid.toString(),
       ),
-      tag: widget.videoDetailController.heroTag,
+      tag: _controllerTag,
+      permanent: _ownsController,
     );
     _bvid = widget.videoDetailController.bvid;
     if (_controller.loadingState.value
@@ -73,10 +87,24 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
       final index = res.response?.indexWhere((e) => e.bvid == _bvid) ?? -1;
       if (index != -1) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          _controller.scrollController.jumpTo(112.0 * index);
+          if (mounted && _controller.scrollController.hasClients) {
+            _controller.scrollController.jumpTo(112.0 * index);
+          }
         });
       }
     }
+  }
+
+  @override
+  void dispose() {
+    _sortFocus.dispose();
+    if (_ownsController) {
+      Get.delete<HorizontalMemberPageController>(
+        tag: _controllerTag,
+        force: true,
+      );
+    }
+    super.dispose();
   }
 
   @override
@@ -87,10 +115,18 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      child: Obx(
-        () => _buildUserPage(_controller.userState.value),
+    final child = Obx(
+      () => _buildUserPage(_controller.userState.value),
+    );
+    if (!widget.embedded) return Material(child: child);
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        textTheme: theme.textTheme.copyWith(
+          bodyMedium: theme.textTheme.bodyMedium?.copyWith(fontSize: 18),
+        ),
       ),
+      child: child,
     );
   }
 
@@ -103,7 +139,13 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
       _isRefreshing.value = false;
       final newCount = _controller.loadingState.value.dataOrNull?.length;
       if (lastCount != null && newCount != null && newCount > lastCount) {
-        _controller.scrollController.jumpTo((newCount - lastCount) * 112);
+        final scrollController = _controller.scrollController;
+        if (scrollController.hasClients) {
+          scrollController.jumpTo(
+            (widget.embedded ? scrollController.offset : 0) +
+                (newCount - lastCount) * 112,
+          );
+        }
       }
     }
   }
@@ -135,8 +177,9 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
                     slivers: [
                       SliverPadding(
                         padding: EdgeInsets.only(
-                          bottom:
-                              MediaQuery.viewPaddingOf(context).bottom + 100,
+                          bottom: widget.embedded
+                              ? 16
+                              : MediaQuery.viewPaddingOf(context).bottom + 100,
                         ),
                         sliver: Obx(
                           () => _buildVideoList(_controller.loadingState.value),
@@ -188,14 +231,17 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
     if (count != null) {
       return Text(
         '共$count视频',
-        style: const TextStyle(fontSize: 13),
+        style: TextStyle(fontSize: widget.embedded ? 16 : 13),
       );
     }
     return null;
   }
 
   Widget _buildSortBtn() {
-    return TextButton.icon(
+    return RemoteFocusOutline(
+      enabled: widget.embedded,
+      child: TextButton.icon(
+      focusNode: _sortFocus,
       style: Style.buttonStyle,
       onPressed: () => _controller
         ..lastAid = widget.videoDetailController.aid.toString()
@@ -208,9 +254,10 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
       label: Text(
         _controller.order.label,
         style: TextStyle(
-          fontSize: 13,
+          fontSize: widget.embedded ? 18 : 13,
           color: colorScheme.secondary,
         ),
+      ),
       ),
     );
   }
@@ -218,7 +265,13 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
   Widget _buildVideoList(
     LoadingState<List<SpaceArchiveItem>?> loadingState,
   ) {
-    return switch (loadingState) {
+    if (widget.embedded) {
+      // Also rebuild independently opened collaborator panels on playback changes.
+      widget.videoDetailController.cid.value;
+    }
+    final currentBvid =
+        widget.embedded ? widget.videoDetailController.bvid : _bvid;
+    final list = switch (loadingState) {
       Loading() => const SliverFixedExtentList(
         delegate: SliverSingleChildDelegate(
           count: 10,
@@ -230,29 +283,47 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
         response != null && response.isNotEmpty
             ? SliverMainAxisGroup(
                 slivers: [
-                  _buildHeader(),
+                  if (!widget.embedded) _buildHeader(),
                   SliverFixedExtentList.builder(
                     itemBuilder: (context, index) {
                       if (index == response.length - 1 && _controller.hasNext) {
                         _controller.onLoadMore();
                       }
                       final videoItem = response[index];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: VideoCardHMemberVideo(
-                          videoItem: videoItem,
-                          bvid: _bvid,
-                          onTap: () {
-                            Get.back();
-                            widget.ugcIntroController.onChangeEpisode(
-                              BaseEpisodeItem(
-                                bvid: videoItem.bvid,
-                                cid: videoItem.cid,
-                                cover: videoItem.cover,
-                              ),
-                            );
+                      Widget card = VideoCardHMemberVideo(
+                        videoItem: videoItem,
+                        bvid: currentBvid,
+                        onTap: () {
+                          if (!widget.embedded) Get.back();
+                          widget.ugcIntroController.onChangeEpisode(
+                            BaseEpisodeItem(
+                              bvid: videoItem.bvid,
+                              cid: videoItem.cid,
+                              cover: videoItem.cover,
+                            ),
+                          );
+                        },
+                      );
+                      if (widget.embedded) {
+                        card = Focus(
+                          canRequestFocus: false,
+                          onKeyEvent: (_, event) {
+                            if (event.logicalKey !=
+                                LogicalKeyboardKey.arrowLeft) {
+                              return KeyEventResult.ignored;
+                            }
+                            if (event is KeyDownEvent) {
+                              _sortFocus.requestFocus();
+                            }
+                            return KeyEventResult.handled;
                           },
-                        ),
+                          child: RemoteFocusOutline(child: card),
+                        );
+                      }
+                      return Padding(
+                        key: ValueKey(videoItem.bvid ?? videoItem.param),
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: card,
                       );
                     },
                     itemCount: response.length,
@@ -266,6 +337,12 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
         onReload: _controller.onReload,
       ),
     };
+    if (widget.embedded) {
+      return SliverMainAxisGroup(
+        slivers: [_buildHeader(), list],
+      );
+    }
+    return list;
   }
 
   Widget _buildUserInfo(MemberInfoModel memberInfoModel) {
@@ -275,7 +352,17 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
         spacing: 10,
         children: [
           _buildAvatar(memberInfoModel.face!),
-          Expanded(child: _buildInfo(memberInfoModel)),
+          Expanded(
+            child: widget.embedded
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: _buildInfo(memberInfoModel),
+                    ),
+                  )
+                : _buildInfo(memberInfoModel),
+          ),
         ],
       ),
     );
@@ -292,7 +379,7 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
             child: Text(
               memberInfoModel.name ?? '',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: widget.embedded ? 20 : 16,
                 fontWeight: FontWeight.bold,
                 color:
                     (memberInfoModel.vip?.status ?? -1) > 0 &&
@@ -341,7 +428,9 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
         spacing: 8,
         children: [
           Expanded(
-            child: FilledButton.tonal(
+            child: RemoteFocusOutline(
+              enabled: widget.embedded,
+              child: FilledButton.tonal(
               style: FilledButton.styleFrom(
                 backgroundColor: memberInfoModel.isFollowed == true
                     ? colorScheme.onInverseSurface
@@ -380,23 +469,27 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
                     ? '已关注'
                     : '关注',
                 maxLines: 1,
-                style: const TextStyle(fontSize: 14),
+                style: TextStyle(fontSize: widget.embedded ? 18 : 14),
               ),
+            ),
             ),
           ),
           Expanded(
-            child: OutlinedButton(
+            child: RemoteFocusOutline(
+              enabled: widget.embedded,
+              child: OutlinedButton(
               style: OutlinedButton.styleFrom(
                 padding: EdgeInsets.zero,
                 tapTargetSize: .shrinkWrap,
                 visualDensity: const VisualDensity(vertical: -2),
               ),
               onPressed: () => Get.toNamed('/member?mid=${widget.mid}'),
-              child: const Text(
+              child: Text(
                 '查看主页',
                 maxLines: 1,
-                style: TextStyle(fontSize: 14),
+                style: TextStyle(fontSize: widget.embedded ? 18 : 14),
               ),
+            ),
             ),
           ),
         ],

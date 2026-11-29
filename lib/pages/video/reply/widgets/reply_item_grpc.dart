@@ -12,6 +12,7 @@ import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/common/widgets/text_ellipsis/text_ellipsis.dart';
 import 'package:PiliPlus/common/widgets/text_more/text_more.dart';
 import 'package:PiliPlus/common/widgets/translucent_row.dart';
@@ -89,6 +90,9 @@ final _colorsDark = [
   Colors.deepPurple.shade900,
 ];
 
+Widget _replyRemoteOutline(Widget child) =>
+    Pref.tvMode ? RemoteFocusOutline(child: child) : child;
+
 Widget _replyItemLayout({
   required BuildContext context,
   required Widget content,
@@ -134,11 +138,13 @@ Widget _replyItemLayout({
 
   return Material(
     type: MaterialType.transparency,
-    child: InkWell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-      child: child,
+    child: _replyRemoteOutline(
+      InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
+        child: child,
+      ),
     ),
   );
 }
@@ -271,7 +277,7 @@ Widget _replyTextButton({
   required VoidCallback? onPressed,
   Widget? icon,
 }) {
-  return SizedBox(
+  return _replyRemoteOutline(SizedBox(
     height: 32,
     child: TextButton(
       style: _replyTextButtonStyle,
@@ -287,7 +293,7 @@ Widget _replyTextButton({
               ],
             ),
     ),
-  );
+  ));
 }
 
 Widget _replyTranslateButton({
@@ -296,7 +302,7 @@ Widget _replyTranslateButton({
   required TextStyle textStyle,
   required VoidCallback onPressed,
 }) {
-  return SizedBox(
+  return _replyRemoteOutline(SizedBox(
     height: 32,
     child: TextButton(
       style: _replyTextButtonStyle,
@@ -310,7 +316,7 @@ Widget _replyTranslateButton({
         ],
       ),
     ),
-  );
+  ));
 }
 
 Widget _replyActionBarLayout({
@@ -676,7 +682,7 @@ class ReplyItemGrpc extends StatelessWidget {
     return TextMore.rich(
       primary: colorScheme.primary,
       style: const TextStyle(height: 1.75, fontSize: 14),
-      maxLines: replyLevel == 1 ? replyLengthLimit : null,
+      maxLines: !Pref.tvMode && replyLevel == 1 ? replyLengthLimit : null,
       TextSpan(
         children: [
           if (replyControl.isUpTop) ...[
@@ -897,7 +903,7 @@ class ReplyItemGrpc extends StatelessWidget {
       ),
     );
 
-    return InkWell(
+    return _replyRemoteOutline(InkWell(
       borderRadius: borderRadius,
       onTap: () => replyReply?.call(replyItem, childReply.id.toInt()),
       onLongPress: showMore,
@@ -953,7 +959,7 @@ class ReplyItemGrpc extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 
   Widget _buildMoreRepliesRow({
@@ -961,7 +967,7 @@ class ReplyItemGrpc extends StatelessWidget {
     required int length,
   }) {
     final isSingle = length == 1;
-    return InkWell(
+    return _replyRemoteOutline(InkWell(
       onTap: () => replyReply?.call(replyItem, null),
       borderRadius: isSingle
           ? const .all(.circular(6))
@@ -989,7 +995,7 @@ class ReplyItemGrpc extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 
   InlineSpan _buildMessage(

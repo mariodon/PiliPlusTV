@@ -1,9 +1,11 @@
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show ReplyInfo;
 import 'package:PiliPlus/http/reply.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -123,7 +125,9 @@ class ZanButtonGrpc extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
+        RemoteFocusOutline(
+          enabled: Pref.tvMode,
+          child: SizedBox(
           height: 32,
           child: TextButton(
             style: const ButtonStyle(
@@ -145,7 +149,10 @@ class ZanButtonGrpc extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(
+        ),
+        RemoteFocusOutline(
+          enabled: Pref.tvMode,
+          child: SizedBox(
           height: 32,
           child: TextButton(
             style: style,
@@ -173,6 +180,7 @@ class ZanButtonGrpc extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ],
     );

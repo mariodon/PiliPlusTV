@@ -79,6 +79,17 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
 
+enum _TvDetailSection {
+  introduction,
+  comments,
+  member,
+  part,
+  season,
+  pgc,
+  pgcDetails,
+  playlist,
+}
+
 class VideoDetailPageV extends StatefulWidget {
   const VideoDetailPageV({super.key});
 
@@ -93,6 +104,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   late final VideoDetailController videoDetailController;
   late final VideoReplyController _videoReplyController;
   PlPlayerController? plPlayerController;
+  ValueChanged<_TvDetailSection>? _selectTvDetailSection;
+  PgcEpisodeType? _tvPgcEpisodeType;
+  List<VideoTagItem>? _tvPgcTags;
 
   // intro ctr
   late final CommonIntroController introController;
@@ -1746,7 +1760,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       ],
     );
 
-    if (videoDetailController.isPlayAll) {
+    if (videoDetailController.isPlayAll && !Pref.tvMode) {
       child = IntroLayout(
         body: child,
         playlist: Padding(
@@ -1905,88 +1919,125 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     ),
   );
 
-  void showTvDetails() {
-    if (!videoDetailController.isFileSource && videoDetailController.isUgc) {
-      // The phone introduction's touch-only title normally expands this.
-      ugcIntroController.expand.value = true;
+  void showTvDetails({
+    _TvDetailSection section = _TvDetailSection.introduction,
+  }) {
+    if (_selectTvDetailSection case final select?) {
+      select(section);
+      return;
     }
-    bool comments = false;
+    var selected = section;
     showDialog<void>(
       context: context,
       builder: (_) => StatefulBuilder(
-        builder: (context, setPanelState) => Theme(
-          data: theme,
-          child: Obx(() {
-            final ugc = !videoDetailController.isFileSource &&
-                    videoDetailController.isUgc
-                ? ugcIntroController.videoDetail.value
-                : null;
-            return TvVideoPanel(
-              title: videoDetailController.videoState.value
-                  ? '视频详情'
-                  : '视频详情（加载中）',
-              scrollController: comments
-                  ? _videoReplyController.scrollController
-                  : videoDetailController.effectiveIntroScrollCtr,
-              actions: [
-                TextButton(
-                  autofocus: true,
-                  onPressed: () => setPanelState(() => comments = false),
-                  child: const Text('简介'),
-                ),
+        builder: (context, setPanelState) {
+          _selectTvDetailSection = (section) {
+            setPanelState(() => selected = section);
+          };
+          return Theme(
+            data: theme,
+            child: Obx(() {
+              final ugc = !videoDetailController.isFileSource &&
+                      videoDetailController.isUgc
+                  ? ugcIntroController.videoDetail.value
+                  : null;
+              final sections = <(_TvDetailSection, String)>[
+                (_TvDetailSection.introduction, '简介'),
                 if (videoDetailController.showReply)
-                  TextButton(
-                    onPressed: () => setPanelState(() => comments = true),
-                    child: const Text('评论'),
-                  ),
-                if (ugc?.owner?.mid case final mid?)
-                  TextButton(
-                    onPressed: () => onShowMemberPage(mid),
-                    child: const Text('UP 主'),
-                  ),
+                  (_TvDetailSection.comments, '评论'),
+                if (ugc?.owner?.mid != null)
+                  (_TvDetailSection.member, 'UP 主'),
                 if (ugc?.hasParts == true)
-                  TextButton(
-                    onPressed: () => showEpisodes(type: EpisodeType.part),
-                    child: const Text('分 P'),
-                  ),
+                  (_TvDetailSection.part, '分 P'),
                 if (ugc?.hasSeason == true)
-                  TextButton(
-                    onPressed: () => showEpisodes(type: EpisodeType.season),
-                    child: const Text('合集'),
-                  ),
+                  (_TvDetailSection.season, '合集'),
                 if (!videoDetailController.isFileSource &&
                     !videoDetailController.isUgc) ...[
-                  TextButton(
-                    onPressed: () => showIntroDetail(
-                      pgcIntroController.pgcItem,
-                      null,
-                    ),
-                    child: const Text('番剧详情'),
-                  ),
-                  TextButton(
-                    onPressed: () => showEpisodes(type: EpisodeType.pgc),
-                    child: const Text('选集'),
-                  ),
+                  (_TvDetailSection.pgcDetails, '番剧详情'),
+                  (_TvDetailSection.pgc, '选集'),
                 ],
                 if (videoDetailController.isPlayAll)
-                  TextButton(
-                    onPressed: showEpisodes,
-                    child: const Text('播放列表'),
+                  (_TvDetailSection.playlist, '播放列表'),
+              ];
+              if (!sections.any((item) => item.$1 == selected)) {
+                selected = _TvDetailSection.introduction;
+              }
+              final child = switch (selected) {
+                _TvDetailSection.introduction => videoIntro(
+                  width: maxWidth,
+                  height: maxHeight,
+                  isHorizontal: true,
+                  needRelated: false,
+                ),
+                _TvDetailSection.comments => videoReplyPanel(),
+                _TvDetailSection.member => HorizontalMemberPage(
+                  key: ValueKey(ugc!.owner!.mid),
+                  embedded: true,
+                  mid: ugc.owner!.mid,
+                  videoDetailController: videoDetailController,
+                  ugcIntroController: ugcIntroController,
+                ),
+                _TvDetailSection.part ||
+                _TvDetailSection.season ||
+                _TvDetailSection.pgc => EpisodePanel(
+                  key: ValueKey(selected),
+                  embedded: true,
+                  enableSlide: false,
+                  type: switch (selected) {
+                    _TvDetailSection.part => EpisodeType.part,
+                    _TvDetailSection.season => EpisodeType.season,
+                    _ => EpisodeType.pgc,
+                  },
+                  episodeType: _tvPgcEpisodeType,
+                  isSidePanel: false,
+                  introController: introController,
+                  onReverse: () => onReversePlay(
+                    isSeason: selected == _TvDetailSection.season,
                   ),
-              ],
-              child: comments
-                  ? videoReplyPanel()
-                  : videoIntro(
-                      width: maxWidth,
-                      height: maxHeight,
-                      isHorizontal: true,
-                      needRelated: false,
+                ),
+                _TvDetailSection.pgcDetails => PgcIntroPanel(
+                  item: pgcIntroController.pgcItem,
+                  videoTags: _tvPgcTags,
+                  embedded: true,
+                  enableSlide: false,
+                ),
+                _TvDetailSection.playlist =>
+                  videoDetailController.buildMediaListPanel(embedded: true),
+              };
+              return TvVideoPanel(
+                title: videoDetailController.videoState.value
+                    ? '视频详情'
+                    : '视频详情（加载中）',
+                scrollController: switch (selected) {
+                  _TvDetailSection.introduction =>
+                    videoDetailController.effectiveIntroScrollCtr,
+                  _TvDetailSection.comments =>
+                    _videoReplyController.scrollController,
+                  _ => null,
+                },
+                actions: [
+                  for (final (section, label) in sections)
+                    TextButton(
+                      key: ValueKey(section),
+                      autofocus: section == selected,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(80, 44),
+                        textStyle: const TextStyle(fontSize: 16),
+                        backgroundColor: section == selected
+                            ? theme.colorScheme.secondaryContainer
+                            : null,
+                      ),
+                      onPressed: () => _selectTvDetailSection!(section),
+                      child: Text(label),
                     ),
-            );
-          }),
-        ),
+                ],
+                child: KeyedSubtree(key: ValueKey(selected), child: child),
+              );
+            }),
+          );
+        },
       ),
-    );
+    ).whenComplete(() => _selectTvDetailSection = null);
   }
 
   // ai总结
@@ -2010,10 +2061,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     List<VideoTagItem>? videoTags,
   ) {
     if (Pref.tvMode) {
-      _showTvPanel(
-        title: '番剧详情',
-        child: PgcIntroPanel(item: videoDetail, videoTags: videoTags),
-      );
+      _tvPgcTags = videoTags;
+      showTvDetails(section: _TvDetailSection.pgcDetails);
       return;
     }
     videoDetailController.childKey.currentState?.showBottomSheet(
@@ -2026,6 +2075,18 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   }
 
   void showEpisodes({EpisodeType? type, PgcEpisodeType? episodeType}) {
+    if (Pref.tvMode) {
+      _tvPgcEpisodeType = episodeType;
+      showTvDetails(
+        section: switch (type) {
+          EpisodeType.part => _TvDetailSection.part,
+          EpisodeType.season => _TvDetailSection.season,
+          EpisodeType.pgc => _TvDetailSection.pgc,
+          null => _TvDetailSection.playlist,
+        },
+      );
+      return;
+    }
     if (type == null) {
       videoDetailController.showMediaListPanel(context);
       return;
@@ -2035,13 +2096,11 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       type: type,
       episodeType: episodeType,
       isSidePanel: false,
-      enableSlide: !Pref.tvMode && !isModal,
+      enableSlide: !isModal,
       onReverse: () => onReversePlay(isSeason: type == .season),
       introController: introController,
     );
-    if (Pref.tvMode) {
-      _showTvPanel(title: type.title, child: child);
-    } else if (isModal) {
+    if (isModal) {
       PageUtils.showVideoBottomSheet(context, child: child);
     } else {
       videoDetailController.childKey.currentState?.showBottomSheet(
@@ -2131,14 +2190,19 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   void onShowMemberPage(int? mid) {
     if (Pref.tvMode) {
-      _showTvPanel(
-        title: 'UP 主',
-        child: HorizontalMemberPage(
-          mid: mid,
-          videoDetailController: videoDetailController,
-          ugcIntroController: ugcIntroController,
-        ),
-      );
+      if (mid == ugcIntroController.videoDetail.value.owner?.mid) {
+        showTvDetails(section: _TvDetailSection.member);
+      } else {
+        _showTvPanel(
+          title: 'UP 主',
+          child: HorizontalMemberPage(
+            embedded: true,
+            mid: mid,
+            videoDetailController: videoDetailController,
+            ugcIntroController: ugcIntroController,
+          ),
+        );
+      }
       return;
     }
     videoDetailController.childKey.currentState?.showBottomSheet(

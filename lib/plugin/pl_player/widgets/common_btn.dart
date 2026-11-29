@@ -65,7 +65,7 @@ class _ComBtnState extends State<ComBtn> {
           onLongPress: widget.onLongPress,
           onSecondaryTap: widget.onSecondaryTap,
           behavior: HitTestBehavior.opaque,
-          child: widget.icon,
+          child: Center(child: widget.icon),
         ),
       ),
     );

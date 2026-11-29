@@ -499,9 +499,9 @@ class VideoDetailController extends GetxController
     }
   }
 
-  void showMediaListPanel(BuildContext context) {
-    if (mediaList.isNotEmpty || (Pref.tvMode && isPlayAll)) {
-      Widget panel() => MediaListPanel(
+  Widget buildMediaListPanel({bool embedded = false}) => MediaListPanel(
+        embedded: embedded,
+        enableSlide: !embedded,
         mediaList: mediaList,
         onChangeEpisode: (episode) {
           try {
@@ -544,6 +544,10 @@ class VideoDetailController extends GetxController
               }
             : null,
       );
+
+  void showMediaListPanel(BuildContext context) {
+    if (mediaList.isNotEmpty || (Pref.tvMode && isPlayAll)) {
+      Widget panel() => buildMediaListPanel(embedded: Pref.tvMode);
       if (Pref.tvMode) {
         showDialog<void>(
           context: context,

@@ -17,6 +17,7 @@ class ActionItem extends StatelessWidget {
     this.selectStatus = false,
     required this.semanticsLabel,
     this.expand = true,
+    this.showLabel = false,
     this.animation,
     this.onStartTriple,
     this.onCancelTriple,
@@ -31,6 +32,7 @@ class ActionItem extends StatelessWidget {
   final bool selectStatus;
   final String semanticsLabel;
   final bool expand;
+  final bool showLabel;
   final Animation<double>? animation;
   final VoidCallback? onStartTriple;
   final void Function([bool])? onCancelTriple;
@@ -45,7 +47,7 @@ class ActionItem extends StatelessWidget {
         : colorScheme.primary;
     Widget child = Icon(
       selectStatus ? selectIcon!.icon! : icon.icon,
-      size: 18,
+      size: showLabel ? 24 : 18,
       color: selectStatus ? primary : icon.color ?? colorScheme.outline,
       semanticLabel: semanticsLabel,
     );
@@ -82,7 +84,23 @@ class ActionItem extends StatelessWidget {
         child: expand
             ? Column(
                 mainAxisAlignment: MainAxisAlignment.center,
-                children: [child, _buildText(theme)],
+                children: [
+                  child,
+                  if (showLabel)
+                    Text(
+                      text == null || text == semanticsLabel
+                          ? semanticsLabel
+                          : '$semanticsLabel $text',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: selectStatus ? colorScheme.primary : null,
+                      ),
+                    )
+                  else
+                    _buildText(theme),
+                ],
               )
             : child,
       ),

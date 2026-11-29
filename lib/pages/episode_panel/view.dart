@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
@@ -36,6 +37,7 @@ import 'package:PiliPlus/utils/scroll_offset_helper.dart';
 import 'package:collection/collection.dart';
 import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
@@ -44,17 +46,19 @@ import 'package:material_ui/material_ui.dart';
 class EpisodePanel extends CommonSlidePage {
   const EpisodePanel({
     super.key,
-    super.enableSlide,
+    bool enableSlide = true,
+    this.embedded = false,
     this.onReverse,
     required this.type,
     this.episodeType,
     required this.isSidePanel,
     required this.introController,
-  });
+  }) : super(enableSlide: enableSlide && !embedded);
 
   final EpisodeType type;
   final PgcEpisodeType? episodeType;
   final bool isSidePanel;
+  final bool embedded;
   final VoidCallback? onReverse;
   final CommonIntroController introController;
 
@@ -121,6 +125,7 @@ class _EpisodePanelState extends State<EpisodePanel>
   late List<ugc.BaseEpisodeItem> _episodes;
 
   final _scrollController = ScrollController();
+  final _toolbarFocus = FocusNode(debugLabel: 'Episode panel location');
   late final List<int?> _posList;
 
   int _posIndex(int tabIndex) {
@@ -154,7 +159,7 @@ class _EpisodePanelState extends State<EpisodePanel>
 
     setState(() {});
 
-    if (tabIndexChanged || itemIndexChanged) {
+    if (!widget.embedded && (tabIndexChanged || itemIndexChanged)) {
       _jumpToCurrent();
     }
   }
@@ -269,7 +274,9 @@ class _EpisodePanelState extends State<EpisodePanel>
     _lastItemIndex = _itemIndex();
     if (_lastItemIndex > 0) {
       WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _jumpToIndex(index: _lastItemIndex),
+        (_) {
+          if (mounted) _jumpToIndex(index: _lastItemIndex);
+        },
       );
     }
   }
@@ -295,7 +302,7 @@ class _EpisodePanelState extends State<EpisodePanel>
   }
 
   void _jumpToIndex({int? index, bool? top}) {
-    if (!_scrollController.hasClients) {
+    if (!mounted || !_scrollController.hasClients) {
       if (kDebugMode) assert(false);
       return;
     }
@@ -312,6 +319,7 @@ class _EpisodePanelState extends State<EpisodePanel>
     }
     final isReversed = _isReversed(tabIndex);
     itemIndex = index ?? (top! ^ isReversed ? 0 : episodes.length - 1);
+    if (itemIndex < 0 || itemIndex >= episodes.length) return;
 
     final (double height, double offset, double remain) = calcItemOffset(
       index: itemIndex,
@@ -341,6 +349,7 @@ class _EpisodePanelState extends State<EpisodePanel>
     _tabController = null;
     _removeListener();
     _scrollController.dispose();
+    _toolbarFocus.dispose();
     super.dispose();
   }
 
@@ -353,7 +362,7 @@ class _EpisodePanelState extends State<EpisodePanel>
   }
 
   bool _popIfNeeded() {
-    if (_isSidePanel) return false;
+    if (_isSidePanel || widget.embedded) return false;
     _pop();
     return true;
   }
@@ -369,7 +378,31 @@ class _EpisodePanelState extends State<EpisodePanel>
       children: [
         _buildToolbar(),
         if (_hasSections)
-          TabBar(
+          if (widget.embedded)
+            Obx(
+              () => SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: _sections.mapIndexed((index, section) {
+                    return RemoteFocusOutline(
+                      child: TextButton(
+                        onPressed: () => _tabController!.animateTo(index),
+                        child: Text(
+                          section.title ?? '',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight:
+                                _rxTabIndex.value == index ? FontWeight.bold : null,
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            )
+          else
+            TabBar(
             dividerHeight: 1,
             isScrollable: true,
             controller: _tabController,
@@ -380,7 +413,7 @@ class _EpisodePanelState extends State<EpisodePanel>
         Expanded(child: enableSlide ? slideList() : buildList()),
       ],
     );
-    if (!_isSidePanel) {
+    if (!_isSidePanel && !widget.embedded) {
       return ColoredBox(color: colorScheme.surface, child: child);
     }
     return child;
@@ -417,6 +450,29 @@ class _EpisodePanelState extends State<EpisodePanel>
           length: episodes.length,
           isCurrItem: isCurrItem,
         );
+        if (widget.embedded) {
+          episodeItem = Focus(
+            canRequestFocus: false,
+            onKeyEvent: (_, event) {
+              if (event.logicalKey != LogicalKeyboardKey.arrowLeft) {
+                return KeyEventResult.ignored;
+              }
+              if (event is KeyDownEvent) _toolbarFocus.requestFocus();
+              return KeyEventResult.handled;
+            },
+            child: Semantics(
+              selected: isCurrItem,
+              child: RemoteFocusOutline(
+                child: ColoredBox(
+                  color: isCurrItem
+                      ? colorScheme.primaryContainer.withValues(alpha: 0.35)
+                      : Colors.transparent,
+                  child: episodeItem,
+                ),
+              ),
+            ),
+          );
+        }
         if (episode is ugc.EpisodeItem && episode.pages!.length > 1) {
           return Column(
             mainAxisSize: .min,
@@ -427,7 +483,7 @@ class _EpisodePanelState extends State<EpisodePanel>
                 padding: const .symmetric(horizontal: 12, vertical: 5), // 10
                 child: PagePanel(
                   // 45
-                  onBack: _isSidePanel ? null : _pop,
+                  onBack: _isSidePanel || widget.embedded ? null : _pop,
                   parts: isCurrItem ? null : episode.pages,
                   cover: episode.arc?.pic,
                   bvid: episode.bvid ?? IdUtils.av2bv(episode.aid!),
@@ -570,7 +626,11 @@ class _EpisodePanelState extends State<EpisodePanel>
               EasyDebounce.debounce(
                 'onChangeEpisode',
                 const Duration(milliseconds: 200),
-                () => _onChangeEpisode(tabIndex, index, episode, title),
+                () {
+                  if (mounted) {
+                    _onChangeEpisode(tabIndex, index, episode, title);
+                  }
+                },
               );
             },
             onLongPress: onLongPress,
@@ -655,6 +715,7 @@ class _EpisodePanelState extends State<EpisodePanel>
                             title,
                             textAlign: .start,
                             style: TextStyle(
+                              fontSize: widget.embedded ? 18 : null,
                               height: 1.42,
                               letterSpacing: 0.3,
                               fontWeight: isCurrItem ? .bold : null,
@@ -669,7 +730,7 @@ class _EpisodePanelState extends State<EpisodePanel>
                             DateFormatUtils.format(pubdate),
                             maxLines: 1,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: widget.embedded ? 14 : 12,
                               height: 1,
                               color: colorScheme.outline,
                               overflow: .clip,
@@ -720,7 +781,7 @@ class _EpisodePanelState extends State<EpisodePanel>
 
   Widget _buildFavBtn(bool? isFav) {
     if (isFav == null) return const SizedBox.shrink();
-    return iconButton(
+    return _panelButton(
       iconSize: 22,
       tooltip: isFav ? '取消订阅' : '订阅',
       icon: isFav
@@ -738,7 +799,7 @@ class _EpisodePanelState extends State<EpisodePanel>
       .season => _sections[tabIndex].isReversed,
       .pgc => throw UnimplementedError(),
     };
-    return iconButton(
+    return _panelButton(
       iconSize: 22,
       tooltip: isReversed ? '正序播放' : '倒序播放',
       icon: isReversed
@@ -752,7 +813,7 @@ class _EpisodePanelState extends State<EpisodePanel>
     () {
       final tabIndex = _rxTabIndex.value;
       final reversed = _isReversed(tabIndex);
-      return iconButton(
+      return _panelButton(
         iconSize: 22,
         tooltip: reversed ? '顺序' : '倒序',
         icon: reversed
@@ -763,8 +824,34 @@ class _EpisodePanelState extends State<EpisodePanel>
     },
   );
 
+  Widget _panelButton({
+    required String tooltip,
+    required Widget icon,
+    required VoidCallback? onPressed,
+    double iconSize = 22,
+    FocusNode? focusNode,
+  }) {
+    if (!widget.embedded) {
+      return iconButton(
+        tooltip: tooltip,
+        icon: icon,
+        iconSize: iconSize,
+        onPressed: onPressed,
+      );
+    }
+    return RemoteFocusOutline(
+      child: IconButton(
+        focusNode: focusNode,
+        tooltip: tooltip,
+        icon: icon,
+        iconSize: 28,
+        onPressed: onPressed,
+      ),
+    );
+  }
+
   Widget _buildToolbar() => Container(
-    height: 45,
+    height: widget.embedded ? 56 : 45,
     padding: .symmetric(horizontal: !_isSidePanel ? 14 : 6),
     decoration: BoxDecoration(
       border: Border(
@@ -773,35 +860,36 @@ class _EpisodePanelState extends State<EpisodePanel>
     ),
     child: Row(
       children: [
-        if (!_isSidePanel)
+        if (!_isSidePanel && !widget.embedded)
           Text(
             _type.title,
             style: const TextStyle(fontSize: 16),
           ),
         if (_favState != null) Obx(() => _buildFavBtn(_favState!.value)),
-        iconButton(
+        _panelButton(
           iconSize: 22,
           tooltip: '跳至顶部',
           icon: const Icon(Icons.vertical_align_top),
           onPressed: _jumpToTop,
         ),
-        iconButton(
+        _panelButton(
           iconSize: 22,
           tooltip: '跳至底部',
           icon: const Icon(Icons.vertical_align_bottom),
           onPressed: _jumpToBottom,
         ),
-        iconButton(
+        _panelButton(
+          focusNode: _toolbarFocus,
           iconSize: 22,
           tooltip: '跳至当前',
           icon: const Icon(Icons.my_location),
           onPressed: _jumpToCurrent,
         ),
-        if (_isUgc) _buildDataReverseBtn,
+        if (_isUgc && widget.onReverse != null) _buildDataReverseBtn,
         const Spacer(),
         _buildUiReverseBtn,
-        if (!_isSidePanel)
-          iconButton(
+        if (!_isSidePanel && !widget.embedded)
+          _panelButton(
             iconSize: 22,
             tooltip: '关闭',
             icon: const Icon(Icons.close),
