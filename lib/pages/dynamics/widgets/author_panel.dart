@@ -262,6 +262,7 @@ class AuthorPanel extends StatelessWidget {
 
     showModalBottomSheet(
       context: context,
+      requestFocus: Pref.tvMode ? true : null,
       useSafeArea: true,
       isScrollControlled: true,
       constraints: BoxConstraints(

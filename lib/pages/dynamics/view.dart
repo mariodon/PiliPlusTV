@@ -10,6 +10,7 @@ import 'package:PiliPlus/pages/dynamics_create/view.dart';
 import 'package:PiliPlus/pages/dynamics_tab/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide DraggableScrollableSheet;
 
@@ -25,31 +26,34 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
   final _dynamicsController = Get.putOrFind(DynamicsController.new);
   UpPanelPosition get upPanelPosition => _dynamicsController.upPanelPosition;
   late final MainController _mainController = Get.find<MainController>();
+  int? _focusedTabIndex;
 
   @override
   bool get wantKeepAlive => true;
 
-  Widget _createDynamicBtn(ColorScheme colorScheme, {bool isRight = true}) =>
-      Container(
-        width: 34,
-        height: 34,
-        margin: isRight ? const .only(right: 16) : const .only(left: 16),
-        child: IconButton(
-          tooltip: '发布动态',
-          style: ButtonStyle(
-            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-            backgroundColor: WidgetStatePropertyAll(
-              colorScheme.secondaryContainer,
-            ),
-          ),
-          onPressed: () => CreateDynPanel.onCreateDyn(context),
-          icon: Icon(
-            Icons.add,
-            size: 18,
-            color: colorScheme.onSecondaryContainer,
+  Widget? _createDynamicBtn(ColorScheme colorScheme, {bool isRight = true}) {
+    if (_mainController.tvMode) return null;
+    return Container(
+      width: 34,
+      height: 34,
+      margin: isRight ? const .only(right: 16) : const .only(left: 16),
+      child: IconButton(
+        tooltip: '发布动态',
+        style: ButtonStyle(
+          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+          backgroundColor: WidgetStatePropertyAll(
+            colorScheme.secondaryContainer,
           ),
         ),
-      );
+        onPressed: () => CreateDynPanel.onCreateDyn(context),
+        icon: Icon(
+          Icons.add,
+          size: 18,
+          color: colorScheme.onSecondaryContainer,
+        ),
+      ),
+    );
+  }
 
   Widget upPanelPart(ColorScheme colorScheme) {
     final isTop = upPanelPosition == .top;
@@ -121,7 +125,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
     Widget? endDrawer;
 
     Widget? leading;
-    Widget actions;
+    Widget? actions;
 
     Widget child = tabBarView(
       controller: _dynamicsController.tabController,
@@ -165,6 +169,49 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         actions = const EndDrawerButton();
     }
 
+    Widget tabs = TabBar(
+      onFocusChange: _mainController.tvMode
+          ? (focused, index) {
+              if (focused) {
+                _focusedTabIndex = index;
+              } else if (_focusedTabIndex == index) {
+                _focusedTabIndex = null;
+              }
+            }
+          : null,
+      dividerHeight: 0,
+      isScrollable: true,
+      tabAlignment: .start,
+      dividerColor: Colors.transparent,
+      labelColor: colorScheme.primary,
+      indicatorColor: colorScheme.primary,
+      controller: _dynamicsController.tabController,
+      unselectedLabelColor: colorScheme.onSurface,
+      labelStyle:
+          TabBarTheme.of(context).labelStyle?.copyWith(fontSize: 13) ??
+          const TextStyle(fontSize: 13),
+      tabs: DynamicsTabType.values.map((e) => Tab(text: e.label)).toList(),
+      onTap: (index) {
+        if (!_dynamicsController.tabController.indexIsChanging) {
+          _dynamicsController.animateToTop();
+        }
+      },
+    );
+    if (_mainController.tvMode) {
+      tabs = Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (event.logicalKey == LogicalKeyboardKey.arrowRight &&
+              _focusedTabIndex == DynamicsTabType.values.length - 1 &&
+              actions == null) {
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: tabs,
+      );
+    }
+
     return Scaffold(
       primary: false,
       resizeToAvoidBottomInset: false,
@@ -174,31 +221,8 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         child: Row(
           children: [
             ?leading,
-            Expanded(
-              child: TabBar(
-                dividerHeight: 0,
-                isScrollable: true,
-                tabAlignment: .start,
-                dividerColor: Colors.transparent,
-                labelColor: colorScheme.primary,
-                indicatorColor: colorScheme.primary,
-                controller: _dynamicsController.tabController,
-                unselectedLabelColor: colorScheme.onSurface,
-                labelStyle:
-                    TabBarTheme.of(context).labelStyle
-                        ?.copyWith(fontSize: 13) ??
-                    const TextStyle(fontSize: 13),
-                tabs: DynamicsTabType.values
-                    .map((e) => Tab(text: e.label))
-                    .toList(),
-                onTap: (index) {
-                  if (!_dynamicsController.tabController.indexIsChanging) {
-                    _dynamicsController.animateToTop();
-                  }
-                },
-              ),
-            ),
-            actions,
+            Expanded(child: tabs),
+            ?actions,
           ],
         ),
       ),

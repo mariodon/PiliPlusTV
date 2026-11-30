@@ -10,6 +10,8 @@ import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 class DynamicPanel extends StatelessWidget {
@@ -74,7 +76,7 @@ class DynamicPanel extends StatelessWidget {
           'DYNAMIC_TYPE_COURSES_SEASON',
         }.contains(item.type);
 
-    final child = Material(
+    Widget child = Material(
       type: MaterialType.transparency,
       child: InkWell(
         canRequestFocus: canOpen || isDetailPortraitW || !Pref.tvMode,
@@ -123,6 +125,23 @@ class DynamicPanel extends StatelessWidget {
         ),
       ),
     );
+    if (Pref.tvMode && !isSave) {
+      child = Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (event.logicalKey != LogicalKeyboardKey.contextMenu ||
+              ModalRoute.of(context)?.isCurrent != true ||
+              SmartDialog.checkExist()) {
+            return KeyEventResult.ignored;
+          }
+          if (event is KeyDownEvent && !event.synthesized) {
+            authorWidget.morePanel(context);
+          }
+          return KeyEventResult.handled;
+        },
+        child: child,
+      );
+    }
     if (isSave || (isDetail && !isDetailPortraitW)) {
       return child;
     }
