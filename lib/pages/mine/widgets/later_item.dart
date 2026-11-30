@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/models_new/later/list.dart';
 import 'package:PiliPlus/pages/later/widgets/video_card_h_later.dart'
     show onPushLater;
+import 'package:PiliPlus/pages/mine/widgets/mine_card_target.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MineLaterItem extends StatelessWidget {
@@ -16,9 +17,8 @@ class MineLaterItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return MineCardTarget(
       onTap: () => onPushLater(item).whenComplete(onPop),
-      behavior: .opaque,
       child: Column(
         crossAxisAlignment: .start,
         children: [

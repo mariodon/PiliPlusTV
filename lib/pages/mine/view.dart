@@ -17,6 +17,7 @@ import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/pages/mine/widgets/fav_item.dart';
 import 'package:PiliPlus/pages/mine/widgets/history_item.dart';
 import 'package:PiliPlus/pages/mine/widgets/later_item.dart';
+import 'package:PiliPlus/pages/mine/widgets/mine_navigation.dart';
 import 'package:PiliPlus/pages/mine/widgets/sub_item.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
@@ -78,11 +79,11 @@ class _MediaPageState extends CommonPageState<MinePage>
   Widget build(BuildContext context) {
     super.build(context);
     final secondary = theme.colorScheme.secondary;
-    return Column(
+    final child = Column(
       children: [
         Padding(
           padding: const .symmetric(vertical: 10),
-          child: _buildHeaderActions,
+          child: _navigationRow(0, _buildHeaderActions),
         ),
         Expanded(
           child: Material(
@@ -96,12 +97,12 @@ class _MediaPageState extends CommonPageState<MinePage>
                   children: [
                     _buildUserInfo(theme, secondary),
                     _buildActions(secondary),
-                    for (final tab in controller.mineTabs)
+                    for (final (index, tab) in controller.mineTabs.indexed)
                       switch (tab) {
-                        .favorite => Obx(_buildFav),
-                        .history => Obx(_buildHistory),
-                        .later => Obx(_buildLater),
-                        .sub => Obx(_buildSub),
+                        .favorite => Obx(() => _buildFav(index)),
+                        .history => Obx(() => _buildHistory(index)),
+                        .later => Obx(() => _buildLater(index)),
+                        .sub => Obx(() => _buildSub(index)),
                       },
                   ],
                 ),
@@ -111,39 +112,46 @@ class _MediaPageState extends CommonPageState<MinePage>
         ),
       ],
     );
+    return Pref.tvMode ? MineNavigation(child: child) : child;
   }
 
+  Widget _navigationRow(int order, Widget child) =>
+      Pref.tvMode ? MineNavigationRow(order: order, child: child) : child;
+
   Widget _buildActions(Color primary) {
-    return Row(
-      mainAxisAlignment: .spaceEvenly,
-      children: controller.list
-          .map(
-            (e) => Flexible(
-              child: InkWell(
-                onTap: e.onTap,
-                borderRadius: Style.mdRadius,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 80),
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: Column(
-                      spacing: 6,
-                      mainAxisSize: .min,
-                      mainAxisAlignment: .center,
-                      children: [
-                        Icon(e.icon, color: primary),
-                        Text(
-                          e.title,
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ],
+    return _navigationRow(
+      3,
+      Row(
+        mainAxisAlignment: .spaceEvenly,
+        children: controller.list
+            .map(
+              (e) => Flexible(
+                child: InkWell(
+                  onTap: e.onTap,
+                  borderRadius: Style.mdRadius,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 80),
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: Column(
+                        spacing: 6,
+                        mainAxisSize: .min,
+                        mainAxisAlignment: .center,
+                        children: [
+                          Icon(e.icon, color: primary),
+                          Text(
+                            e.title,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          )
-          .toList(),
+            )
+            .toList(),
+      ),
     );
   }
 
@@ -239,11 +247,14 @@ class _MediaPageState extends CommonPageState<MinePage>
         ? null
         : () => controller.onLogin(true);
     return Pref.tvMode
-        ? InkWell(
-            onTap: controller.onLogin,
-            onLongPress: onLongPress,
-            onSecondaryTap: onSecondaryTap,
-            child: child,
+        ? MineNavigationRow(
+            order: 1,
+            child: InkWell(
+              onTap: controller.onLogin,
+              onLongPress: onLongPress,
+              onSecondaryTap: onSecondaryTap,
+              child: child,
+            ),
           )
         : GestureDetector(
             behavior: .opaque,
@@ -396,31 +407,34 @@ class _MediaPageState extends CommonPageState<MinePage>
             ),
           ),
           const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: .spaceEvenly,
-            children: [
-              _btn(
-                count: userStat.dynamicCount,
-                countStyle: style,
-                name: '动态',
-                labelStyle: labelStyle,
-                onTap: () => controller.push('memberDynamics'),
-              ),
-              _btn(
-                count: userStat.following,
-                countStyle: style,
-                name: '关注',
-                labelStyle: labelStyle,
-                onTap: () => controller.push('follow'),
-              ),
-              _btn(
-                count: userStat.follower,
-                countStyle: style,
-                name: '粉丝',
-                labelStyle: labelStyle,
-                onTap: () => controller.push('fan'),
-              ),
-            ],
+          _navigationRow(
+            2,
+            Row(
+              mainAxisAlignment: .spaceEvenly,
+              children: [
+                _btn(
+                  count: userStat.dynamicCount,
+                  countStyle: style,
+                  name: '动态',
+                  labelStyle: labelStyle,
+                  onTap: () => controller.push('memberDynamics'),
+                ),
+                _btn(
+                  count: userStat.following,
+                  countStyle: style,
+                  name: '关注',
+                  labelStyle: labelStyle,
+                  onTap: () => controller.push('follow'),
+                ),
+                _btn(
+                  count: userStat.follower,
+                  countStyle: style,
+                  name: '粉丝',
+                  labelStyle: labelStyle,
+                  onTap: () => controller.push('fan'),
+                ),
+              ],
+            ),
           ),
         ],
       );
@@ -468,10 +482,11 @@ class _MediaPageState extends CommonPageState<MinePage>
     () => tabCtr.onRefresh(isManual: false),
   );
 
-  Widget _buildFav() {
+  Widget _buildFav(int index) {
     return _buildTab(
       .favorite,
       controller.favCtr!,
+      row: 4 + index * 2,
       itemBuilder: (element) => FavFolderItem(
         item: element,
         onPop: () => _autoRefresh(controller.favCtr!),
@@ -482,10 +497,11 @@ class _MediaPageState extends CommonPageState<MinePage>
     );
   }
 
-  Widget _buildHistory() {
+  Widget _buildHistory(int index) {
     return _buildTab(
       .history,
       controller.historyCtr!,
+      row: 4 + index * 2,
       itemBuilder: (element) => MineHistoryItem(
         item: element,
         onPop: () => _autoRefresh(controller.historyCtr!),
@@ -496,10 +512,11 @@ class _MediaPageState extends CommonPageState<MinePage>
     );
   }
 
-  Widget _buildLater() {
+  Widget _buildLater(int index) {
     return _buildTab(
       .later,
       controller.laterCtr!,
+      row: 4 + index * 2,
       itemBuilder: (element) => MineLaterItem(
         item: element,
         onPop: () => _autoRefresh(controller.laterCtr!),
@@ -510,10 +527,11 @@ class _MediaPageState extends CommonPageState<MinePage>
     );
   }
 
-  Widget _buildSub() {
+  Widget _buildSub(int index) {
     return _buildTab(
       .sub,
       controller.subCtr!,
+      row: 4 + index * 2,
       itemBuilder: (element) => MineSubItem(
         item: element,
         onPop: () => _autoRefresh(controller.subCtr!),
@@ -527,6 +545,7 @@ class _MediaPageState extends CommonPageState<MinePage>
   Widget _buildTab<R, T>(
     MineTabType tab,
     MineRefreshMixin<R, T> tabCtr, {
+    required int row,
     required Widget Function(T element) itemBuilder,
     required VoidCallback onPushDetail,
   }) {
@@ -569,41 +588,44 @@ class _MediaPageState extends CommonPageState<MinePage>
           height: 20,
           color: theme.colorScheme.outline.withValues(alpha: 0.1),
         ),
-        ListTile(
-          dense: true,
-          onTap: onPushDetail,
-          title: Padding(
-            padding: const EdgeInsets.only(left: 10),
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: '${tab.label}  ',
-                    style: const TextStyle(fontSize: 16, fontWeight: .bold),
-                  ),
-                  if (tabCtr.count != null)
+        _navigationRow(
+          row,
+          ListTile(
+            dense: true,
+            onTap: onPushDetail,
+            title: Padding(
+              padding: const EdgeInsets.only(left: 10),
+              child: Text.rich(
+                TextSpan(
+                  children: [
                     TextSpan(
-                      text: '${tabCtr.count}  ',
-                      style: TextStyle(color: secondary),
+                      text: '${tab.label}  ',
+                      style: const TextStyle(fontSize: 16, fontWeight: .bold),
                     ),
-                  WidgetSpan(
-                    child: Icon(
-                      Icons.arrow_forward_ios,
-                      size: 18,
-                      color: secondary,
+                    if (tabCtr.count != null)
+                      TextSpan(
+                        text: '${tabCtr.count}  ',
+                        style: TextStyle(color: secondary),
+                      ),
+                    WidgetSpan(
+                      child: Icon(
+                        Icons.arrow_forward_ios,
+                        size: 18,
+                        color: secondary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          trailing: IconButton(
-            tooltip: '刷新',
-            onPressed: tabCtr.onRefresh,
-            icon: const Icon(Icons.refresh, size: 20),
+            trailing: IconButton(
+              tooltip: '刷新',
+              onPressed: tabCtr.onRefresh,
+              icon: const Icon(Icons.refresh, size: 20),
+            ),
           ),
         ),
-        child,
+        _navigationRow(row + 1, child),
       ],
     );
   }

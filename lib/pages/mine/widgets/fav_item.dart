@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/models_new/fav/fav_folder/list.dart';
+import 'package:PiliPlus/pages/mine/widgets/mine_card_target.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
@@ -19,7 +20,7 @@ class FavFolderItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final heroTag = Utils.makeHeroTag(item.id);
-    return GestureDetector(
+    return MineCardTarget(
       onTap: () => Get.toNamed(
         '/favDetail',
         arguments: item,
@@ -28,7 +29,6 @@ class FavFolderItem extends StatelessWidget {
           'heroTag': heroTag,
         },
       )?.whenComplete(onPop),
-      behavior: HitTestBehavior.opaque,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
