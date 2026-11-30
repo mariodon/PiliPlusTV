@@ -10,6 +10,7 @@ import 'package:PiliPlus/pages/member_opus/view.dart';
 import 'package:PiliPlus/pages/member_season_series/view.dart';
 import 'package:PiliPlus/pages/member_video/view.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -58,8 +59,11 @@ class _MemberContributeState extends State<MemberContribute>
             children: [
               HitTestWidget(
                 child: TabBar(
-                  overlayColor: const WidgetStatePropertyAll(
-                    Colors.transparent,
+                  overlayColor: WidgetStateProperty.resolveWith<Color?>(
+                    (states) =>
+                        Pref.tvMode && states.contains(WidgetState.focused)
+                        ? null
+                        : Colors.transparent,
                   ),
                   splashFactory: NoSplash.splashFactory,
                   padding: const .symmetric(horizontal: 8),
