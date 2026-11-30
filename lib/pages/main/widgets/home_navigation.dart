@@ -16,34 +16,13 @@ class HomeNavigation extends StatelessWidget {
   /// TV's persistent settings button; null preserves native phone focus policy.
   final FocusNode? fallbackFocusNode;
 
-  static bool _isEditingText() {
-    final context = FocusManager.instance.primaryFocus?.context;
-    return context != null &&
-        (context.widget is EditableText ||
-            context.findAncestorWidgetOfExactType<EditableText>() != null);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final navigation = Focus(
-      canRequestFocus: false,
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.contextMenu &&
-            ModalRoute.of(context)?.isCurrent == true &&
-            !SmartDialog.checkExist() &&
-            !_isEditingText()) {
-          Get.toNamed('/setting');
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
+    final navigation = Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
       },
-      child: Shortcuts(
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
-        },
-        child: child,
-      ),
+      child: child,
     );
     return fallbackFocusNode == null
         ? navigation

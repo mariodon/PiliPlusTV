@@ -15,12 +15,14 @@ import 'package:PiliPlus/utils/extension/dimension_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 // 视频卡片 - 垂直布局
-class VideoCardV extends StatelessWidget {
+class VideoCardV extends StatefulWidget {
   final BaseRcmdVideoItemModel videoItem;
   final VoidCallback? onRemove;
 
@@ -30,7 +32,20 @@ class VideoCardV extends StatelessWidget {
     this.onRemove,
   });
 
+  static final shortFormat = DateFormat('M-d');
+  static final longFormat = DateFormat('yy-M-d');
+
+  @override
+  State<VideoCardV> createState() => _VideoCardVState();
+}
+
+class _VideoCardVState extends State<VideoCardV> {
+  late final _menuKey = GlobalKey<PopupMenuButtonState>();
+
+  BaseRcmdVideoItemModel get videoItem => widget.videoItem;
+
   Future<void> onPushDetail() async {
+    final videoItem = widget.videoItem;
     switch (videoItem.goto) {
       case 'bangumi':
         PageUtils.viewPgc(epId: videoItem.param!);
@@ -86,7 +101,7 @@ class VideoCardV extends StatelessWidget {
       cover: videoItem.cover,
       bvid: videoItem.bvid,
     );
-    return Stack(
+    final card = Stack(
       clipBehavior: Clip.none,
       children: [
         Card(
@@ -140,12 +155,29 @@ class VideoCardV extends StatelessWidget {
             width: 29,
             height: 29,
             child: VideoPopupMenu(
+              popupKey: Pref.tvMode ? _menuKey : null,
               iconSize: 17,
               videoItem: videoItem,
-              onRemove: onRemove,
+              onRemove: widget.onRemove,
             ),
           ),
       ],
+    );
+    if (!Pref.tvMode || videoItem.goto != 'av') return card;
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: (_, event) {
+        if (event.logicalKey != LogicalKeyboardKey.contextMenu ||
+            ModalRoute.of(context)?.isCurrent != true ||
+            SmartDialog.checkExist()) {
+          return KeyEventResult.ignored;
+        }
+        if (event is KeyDownEvent && !event.synthesized) {
+          _menuKey.currentState?.showButtonMenu();
+        }
+        return KeyEventResult.handled;
+      },
+      child: card,
     );
   }
 
@@ -222,9 +254,6 @@ class VideoCardV extends StatelessWidget {
     );
   }
 
-  static final shortFormat = DateFormat('M-d');
-  static final longFormat = DateFormat('yy-M-d');
-
   Widget videoStat(ThemeData theme) {
     return Row(
       children: [
@@ -250,8 +279,8 @@ class VideoCardV extends StatelessWidget {
               ),
               text: DateFormatUtils.dateFormat(
                 videoItem.pubdate,
-                short: shortFormat,
-                long: longFormat,
+                short: VideoCardV.shortFormat,
+                long: VideoCardV.longFormat,
               ),
             ),
           ),

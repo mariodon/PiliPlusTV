@@ -28,18 +28,22 @@ class VideoPopupMenu extends StatelessWidget {
   final double menuItemHeight;
   final BaseSimpleVideoItemModel videoItem;
   final VoidCallback? onRemove;
+  final GlobalKey<PopupMenuButtonState>? popupKey;
 
   const VideoPopupMenu({
     super.key,
     required this.iconSize,
     required this.videoItem,
     this.onRemove,
+    this.popupKey,
     this.menuItemHeight = 45,
   });
 
   @override
   Widget build(BuildContext context) {
     return PopupMenuButton(
+      key: popupKey,
+      requestFocus: Pref.tvMode ? true : null,
       padding: EdgeInsets.zero,
       icon: Icon(
         Icons.more_vert_outlined,

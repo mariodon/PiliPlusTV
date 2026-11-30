@@ -16,20 +16,8 @@ Widget homeApp(Widget child) => GetMaterialApp(
       name: '/setting',
       page: () => const Scaffold(body: Text('Settings route')),
     ),
-    GetPage(
-      name: '/other',
-      page: () => const Scaffold(
-        body: TextButton(
-          autofocus: true,
-          onPressed: _doNothing,
-          child: Text('Other route'),
-        ),
-      ),
-    ),
   ],
 );
-
-void _doNothing() {}
 
 Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.sendKeyEvent(key);
@@ -94,59 +82,17 @@ void main() {
     expect(Get.currentRoute, '/setting');
   });
 
-  testWidgets('TV home menu key opens settings', (
-    tester,
-  ) async {
-    await tester.pumpWidget(homeApp(const HomeSettingsButton()));
-    await tester.pumpAndSettle();
-    await press(tester, LogicalKeyboardKey.contextMenu);
-    expect(Get.currentRoute, '/setting');
-  });
-
-  testWidgets('home menu key ignores text input', (tester) async {
-    await tester.pumpWidget(homeApp(const TextField(autofocus: true)));
-    await tester.pumpAndSettle();
-    await press(tester, LogicalKeyboardKey.contextMenu);
-    expect(find.text('Settings route'), findsNothing);
-    await tester.enterText(find.byType(TextField), 'search');
-    expect(find.text('search'), findsOneWidget);
-  });
-
-  testWidgets('home menu key ignores a covering route or dialog', (
-    tester,
-  ) async {
-    await tester.pumpWidget(homeApp(const HomeSettingsButton()));
-    await tester.pumpAndSettle();
-    Get.toNamed('/other');
-    await tester.pumpAndSettle();
-    await press(tester, LogicalKeyboardKey.contextMenu);
-    expect(Get.currentRoute, '/other');
-    Get.back<void>();
-    await tester.pumpAndSettle();
-    // Keep focus on home deliberately: the route guard must still reject it.
-    showDialog<void>(
-      context: tester.element(find.byType(HomeSettingsButton)),
-      requestFocus: false,
-      builder: (_) => const AlertDialog(content: Text('Dialog')),
-    );
-    await tester.pumpAndSettle();
-    await press(tester, LogicalKeyboardKey.contextMenu);
-    expect(find.text('Dialog'), findsOneWidget);
-    expect(find.text('Settings route'), findsNothing);
-  });
-
-  testWidgets('home menu key ignores a SmartDialog overlay', (tester) async {
-    await tester.pumpWidget(homeApp(const HomeSettingsButton()));
-    await tester.pumpAndSettle();
-    SmartDialog.show(
-      builder: (_) => const Material(child: Text('Overlay')),
-    );
-    await tester.pumpAndSettle();
-    await press(tester, LogicalKeyboardKey.contextMenu);
-    expect(find.text('Overlay'), findsOneWidget);
-    expect(find.text('Settings route'), findsNothing);
-    final dismissal = SmartDialog.dismiss(force: true);
-    await tester.pumpAndSettle();
-    await dismissal;
-  });
+  testWidgets(
+    'Menu does not open settings; the settings button still activates',
+    (
+      tester,
+    ) async {
+      await tester.pumpWidget(homeApp(const HomeSettingsButton()));
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.contextMenu);
+      expect(find.text('Settings route'), findsNothing);
+      await press(tester, LogicalKeyboardKey.select);
+      expect(find.text('Settings route'), findsOneWidget);
+    },
+  );
 }
