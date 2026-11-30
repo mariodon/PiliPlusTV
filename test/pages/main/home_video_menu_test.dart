@@ -2,9 +2,12 @@ import 'dart:io';
 
 import 'package:PiliPlus/common/widgets/video_card/video_card_v.dart';
 import 'package:PiliPlus/http/init.dart';
+import 'package:PiliPlus/models/common/account_type.dart';
 import 'package:PiliPlus/models/model_rec_video_item.dart';
 import 'package:PiliPlus/pages/main/widgets/home_navigation.dart';
+import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:dio/dio.dart';
@@ -20,7 +23,9 @@ Future<Directory> initVideoMenuStorage() async {
     'piliplus-home-menu-',
   );
   Hive.init(directory.path);
+  GStorage.regAdapter();
   GStorage.setting = await Hive.openBox('setting');
+  GStorage.localCache = await Hive.openBox('localCache');
   Request();
   Request.dio.interceptors.insert(
     0,
@@ -236,6 +241,136 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  group('incognito choices', () {
+    late LoginAccount account;
+
+    setUp(() async {
+      await Accounts.account.clear();
+      account = LoginAccount(
+        BiliCookieJar.fromJson({'DedeUserID': '1001', 'bili_jct': 'test-csrf'}),
+        'test-access',
+        'test-refresh',
+        {},
+        'test-buvid',
+      )..activated = true;
+      account.type.addAll(AccountType.values);
+      await Accounts.account.put('1001', account);
+      Accounts.accountMode.fillRange(0, Accounts.accountMode.length, account);
+      AnonymousAccount().type.clear();
+      MineController.anonymity.value = false;
+    });
+
+    tearDown(() async {
+      await Accounts.account.clear();
+      final anonymous = AnonymousAccount();
+      anonymous.type
+        ..clear()
+        ..addAll(AccountType.values);
+      Accounts.accountMode.fillRange(0, Accounts.accountMode.length, anonymous);
+      MineController.anonymity.value = false;
+    });
+
+    Future<FocusNode> openChoice(WidgetTester tester) async {
+      final selected = await selectSecondVideo(tester);
+      await press(tester, LogicalKeyboardKey.contextMenu);
+      final action = Focus.of(tester.element(find.text('进入无痕模式')));
+      for (var i = 0; i < 8 && !action.hasPrimaryFocus; i++) {
+        await press(tester, LogicalKeyboardKey.arrowDown);
+      }
+      expect(action.hasPrimaryFocus, isTrue);
+      // Keep the dialog result's Hive writes outside the widget fake clock.
+      await tester.runAsync(
+        () => tester.sendKeyEvent(LogicalKeyboardKey.select),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('选择无痕模式'), findsOneWidget);
+      return selected;
+    }
+
+    bool focused(WidgetTester tester, String text) =>
+        Focus.of(tester.element(find.text(text))).hasPrimaryFocus;
+
+    testWidgets('TV choices stay open and both buttons are reachable', (
+      tester,
+    ) async {
+      final selected = await openChoice(tester);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(focused(tester, '仅本次（默认）'), isTrue);
+      expect(selected.hasFocus, isFalse);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(focused(tester, '保存为永久'), isTrue);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(focused(tester, '仅本次（默认）'), isTrue);
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      expect(find.text('选择无痕模式'), findsNothing);
+      expect(Accounts.heartbeat, isA<AnonymousAccount>());
+      expect(account.type, contains(AccountType.heartbeat));
+      expect(selected.hasPrimaryFocus, isTrue);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('saving incognito removes the persisted login heartbeat role', (
+      tester,
+    ) async {
+      await openChoice(tester);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      expect(focused(tester, '保存为永久'), isTrue);
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.runAsync(() => Accounts.account.flush());
+      expect(find.text('选择无痕模式'), findsNothing);
+      expect(Accounts.heartbeat, isA<AnonymousAccount>());
+      expect(
+        Accounts.account.get('1001')!.type,
+        isNot(contains(AccountType.heartbeat)),
+      );
+      expect(AnonymousAccount().type, contains(AccountType.heartbeat));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('Back applies the temporary default and returns to the card', (
+      tester,
+    ) async {
+      final selected = await openChoice(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      expect(find.text('选择无痕模式'), findsNothing);
+      expect(Accounts.heartbeat, isA<AnonymousAccount>());
+      expect(account.type, contains(AccountType.heartbeat));
+      expect(selected.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('phone incognito keeps the timed temporary default', (
+      tester,
+    ) async {
+      await tester.runAsync(
+        () => GStorage.setting.put(SettingBoxKey.tvMode, false),
+      );
+      await selectSecondVideo(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(VideoCardV).last,
+          matching: find.byIcon(Icons.more_vert_outlined),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('进入无痕模式'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('已进入无痕模式'), findsOneWidget);
+      expect(find.text('选择无痕模式'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('已进入无痕模式'), findsNothing);
+      expect(Accounts.heartbeat, isA<AnonymousAccount>());
+      expect(account.type, contains(AccountType.heartbeat));
+    });
+  });
 
   testWidgets(
     'a recycled card keeps the video selected before its CID request',
