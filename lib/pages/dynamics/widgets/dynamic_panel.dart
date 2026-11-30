@@ -61,24 +61,24 @@ class DynamicPanel extends StatelessWidget {
 
     void showMore() => _imageSaveDialog(context, authorWidget.morePanel);
 
+    final canOpen =
+        !isDetail ||
+        const {
+          'DYNAMIC_TYPE_AV',
+          'DYNAMIC_TYPE_UGC_SEASON',
+          'DYNAMIC_TYPE_PGC_UNION',
+          'DYNAMIC_TYPE_PGC',
+          'DYNAMIC_TYPE_LIVE',
+          'DYNAMIC_TYPE_LIVE_RCMD',
+          'DYNAMIC_TYPE_MEDIALIST',
+          'DYNAMIC_TYPE_COURSES_SEASON',
+        }.contains(item.type);
+
     final child = Material(
       type: MaterialType.transparency,
       child: InkWell(
-        canRequestFocus: !isDetail || isDetailPortraitW || !Pref.tvMode,
-        onTap:
-            isDetail &&
-                !const {
-                  'DYNAMIC_TYPE_AV',
-                  'DYNAMIC_TYPE_UGC_SEASON',
-                  'DYNAMIC_TYPE_PGC_UNION',
-                  'DYNAMIC_TYPE_PGC',
-                  'DYNAMIC_TYPE_LIVE',
-                  'DYNAMIC_TYPE_LIVE_RCMD',
-                  'DYNAMIC_TYPE_MEDIALIST',
-                  'DYNAMIC_TYPE_COURSES_SEASON',
-                }.contains(item.type)
-            ? null
-            : () => PageUtils.pushDynDetail(item),
+        canRequestFocus: canOpen || isDetailPortraitW || !Pref.tvMode,
+        onTap: canOpen ? () => PageUtils.pushDynDetail(item) : null,
         onLongPress: showMore,
         onSecondaryTap: PlatformUtils.isMobile ? null : showMore,
         child: Column(
