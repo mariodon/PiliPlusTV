@@ -33,7 +33,7 @@ import 'package:flutter/gestures.dart'
         DeviceGestureSettings;
 import 'package:flutter/physics.dart' show FrictionSimulation;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
-import 'package:flutter/services.dart' show HardwareKeyboard;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 ///
@@ -55,6 +55,7 @@ class Viewer extends StatefulWidget {
     required this.horizontalDragGestureRecognizer,
     required this.onChangePage,
     required this.child,
+    this.remoteActive,
   });
 
   final double minScale;
@@ -63,6 +64,9 @@ class Viewer extends StatefulWidget {
   final Size containerSize;
   final Size childSize;
   final Widget child;
+
+  /// Null preserves touch-only behavior; only the current TV page is active.
+  final bool? remoteActive;
 
   final ValueChanged<ScaleStartDetails>? onDragStart;
   final ValueChanged<ScaleUpdateDetails>? onDragUpdate;
@@ -114,6 +118,73 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
 
   late double _scaleFrom, _scaleTo;
   late Offset _positionFrom, _positionTo;
+
+  FocusNode? _remoteFocusNode;
+  LogicalKeyboardKey? _confirmKey;
+
+  void _requestRemoteFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          widget.remoteActive == true &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
+        _remoteFocusNode?.requestFocus();
+      }
+    });
+  }
+
+  KeyEventResult _onRemoteKey(FocusNode node, KeyEvent event) {
+    if (widget.remoteActive != true ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space) {
+      if (event is KeyDownEvent && !event.synthesized) {
+        _confirmKey = key;
+      } else if (event is KeyUpEvent) {
+        final activate = _confirmKey == key && !event.synthesized;
+        _confirmKey = null;
+        if (activate && !widget.childSize.isEmpty) {
+          _stopFling();
+          _downPos = widget.containerSize.center(Offset.zero);
+          _onDoubleTap();
+        }
+      }
+      return KeyEventResult.handled;
+    }
+    final Offset direction;
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      direction = const Offset(1, 0);
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      direction = const Offset(-1, 0);
+    } else if (key == LogicalKeyboardKey.arrowUp) {
+      direction = const Offset(0, 1);
+    } else if (key == LogicalKeyboardKey.arrowDown) {
+      direction = const Offset(0, -1);
+    } else {
+      return KeyEventResult.ignored;
+    }
+    if (event.synthesized ||
+        (event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+        _animationController.isAnimating) {
+      return KeyEventResult.handled;
+    }
+    if (_scale == widget.minScale && direction.dx != 0) {
+      if (event is KeyDownEvent) {
+        widget.onChangePage?.call(-direction.dx.toInt());
+      }
+    } else {
+      _stopFling();
+      final step = widget.containerSize.shortestSide * 0.15;
+      setState(() {
+        _position = _clampPosition(_position + direction * step, _scale);
+      });
+    }
+    return KeyEventResult.handled;
+  }
 
   void _listener() {
     final t = Curves.easeOut.transform(_animationController.value);
@@ -167,11 +238,24 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.remoteActive == true &&
+        (ModalRoute.of(context)?.isCurrent ?? true)) {
+      _requestRemoteFocus();
+    }
+  }
+
+  @override
   void didUpdateWidget(Viewer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.containerSize != widget.containerSize ||
         oldWidget.childSize != widget.childSize) {
       _initSize();
+    }
+    if (oldWidget.remoteActive != widget.remoteActive) {
+      _confirmKey = null;
+      if (widget.remoteActive == true) _requestRemoteFocus();
     }
   }
 
@@ -182,6 +266,7 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
       ..removeListener(_listener)
       ..dispose();
     _scaleGestureRecognizer.dispose();
+    _remoteFocusNode?.dispose();
     super.dispose();
   }
 
@@ -458,7 +543,7 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
+    final child = Listener(
       behavior: .opaque,
       onPointerDown: _onPointerDown,
       onPointerPanZoomStart: _onPointerPanZoomStart,
@@ -469,6 +554,17 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
           child: widget.child,
         ),
       ),
+    );
+    if (widget.remoteActive == null) return child;
+    return Focus(
+      focusNode: _remoteFocusNode ??= FocusNode(debugLabel: 'Gallery image'),
+      canRequestFocus: widget.remoteActive!,
+      skipTraversal: !widget.remoteActive!,
+      onFocusChange: (focused) {
+        if (!focused) _confirmKey = null;
+      },
+      onKeyEvent: _onRemoteKey,
+      child: child,
     );
   }
 

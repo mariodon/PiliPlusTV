@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Reads oversized content before advancing focus, including lazy-list edges.
@@ -24,10 +25,39 @@ class RemoteScrollNavigation extends StatefulWidget {
 
 class _RemoteScrollNavigationState extends State<RemoteScrollNavigation> {
   TraversalDirection? _direction;
+  LogicalKeyboardKey? _activationKey;
+  late final _focusNode = FocusNode(
+    canRequestFocus: widget.readingController != null,
+    descendantsAreTraversable: widget.readingController == null,
+    onKeyEvent: _onKeyEvent,
+  )..addListener(_updateTraversal);
   late final _policy = _ReadingTraversalPolicy(
     onDirection: (direction) => _direction = direction,
     requestFocusCallback: _requestFocus,
   );
+
+  void _updateTraversal() {
+    if (!_focusNode.hasPrimaryFocus) _activationKey = null;
+    // An inactive pane is one reading stop, not its offscreen controls.
+    // Direct focus restoration (for example after a dialog) still works.
+    final interacting = _focusNode.hasFocus && !_focusNode.hasPrimaryFocus;
+    _focusNode.skipTraversal = widget.readingController != null && interacting;
+    _focusNode.descendantsAreTraversable =
+        widget.readingController == null || interacting;
+  }
+
+  @override
+  void didUpdateWidget(covariant RemoteScrollNavigation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _focusNode.canRequestFocus = widget.readingController != null;
+    _updateTraversal();
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
 
   void _requestFocus(
     FocusNode node, {
@@ -50,10 +80,15 @@ class _RemoteScrollNavigationState extends State<RemoteScrollNavigation> {
       node.requestFocus();
       final down = _direction == TraversalDirection.down;
       final up = _direction == TraversalDirection.up;
-      double? readingEdge = down ? 0 : up ? 1 : null;
+      double? readingEdge = down
+          ? 0
+          : up
+          ? 1
+          : null;
       final viewport = scrollable.context.findRenderObject();
       if (readingEdge == null && viewport is RenderBox && viewport.hasSize) {
-        final viewportRect = viewport.localToGlobal(Offset.zero) & viewport.size;
+        final viewportRect =
+            viewport.localToGlobal(Offset.zero) & viewport.size;
         if (node.rect.top >= viewportRect.bottom) {
           readingEdge = 0;
         } else if (node.rect.bottom <= viewportRect.top) {
@@ -62,23 +97,27 @@ class _RemoteScrollNavigationState extends State<RemoteScrollNavigation> {
       }
       if (readingEdge != null) {
         // Enter at the reading edge, not the far end of an oversized item.
-        unawaited(position.ensureVisible(
-          target,
-          alignment: readingEdge,
-          duration: duration ?? Duration.zero,
-          curve: curve ?? Curves.ease,
-        ));
+        unawaited(
+          position.ensureVisible(
+            target,
+            alignment: readingEdge,
+            duration: duration ?? Duration.zero,
+            curve: curve ?? Curves.ease,
+          ),
+        );
       }
       // Horizontal pane changes preserve the current reading position.
       // Only reveal the inner viewport in its ancestors, not the whole item.
-      unawaited(Scrollable.ensureVisible(
-        scrollable.context,
-        alignment: alignment ?? 1,
-        alignmentPolicy:
-            alignmentPolicy ?? ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-        duration: duration ?? Duration.zero,
-        curve: curve ?? Curves.ease,
-      ));
+      unawaited(
+        Scrollable.ensureVisible(
+          scrollable.context,
+          alignment: alignment ?? 1,
+          alignmentPolicy:
+              alignmentPolicy ?? ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: duration ?? Duration.zero,
+          curve: curve ?? Curves.ease,
+        ),
+      );
       return;
     }
     FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
@@ -90,7 +129,59 @@ class _RemoteScrollNavigationState extends State<RemoteScrollNavigation> {
     );
   }
 
+  void _focusVisibleDescendant(FocusNode node) {
+    final position = widget.readingController!.position;
+    final viewport = position.context.notificationContext?.findRenderObject();
+    if (viewport is! RenderBox || !viewport.hasSize) return;
+    if (!viewport.attached) return;
+    final visibleRect = (viewport.localToGlobal(Offset.zero) & viewport.size)
+        .intersect(node.rect);
+    if (visibleRect.isEmpty) return;
+    // Enable only for explicit entry; the focus listener keeps traversal open
+    // while a child owns focus and closes it again when the pane is left.
+    node.descendantsAreTraversable = true;
+    final candidates = node.traversalDescendants.where((candidate) {
+      final target = candidate.context?.findRenderObject();
+      return target is RenderBox &&
+          target.attached &&
+          target.hasSize &&
+          !target.size.isEmpty &&
+          candidate.rect.overlaps(visibleRect);
+    });
+    final ordered = _policy.sortDescendants(candidates, node);
+    if (ordered.isNotEmpty) {
+      // Explicit entry starts a new directional path, not a reversal of the
+      // previous pane switch.
+      _policy.invalidateScopeData(node.nearestScope!);
+      // Do not ensureVisible: entering a control must preserve the reading page.
+      ordered.first.requestFocus();
+    } else {
+      node.descendantsAreTraversable = false;
+    }
+  }
+
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    if (ModalRoute.of(node.context!)?.isCurrent == false ||
+        SmartDialog.checkExist()) {
+      _activationKey = null;
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (node.hasPrimaryFocus &&
+        widget.readingController?.hasClients == true &&
+        (key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter ||
+            key == LogicalKeyboardKey.select)) {
+      if (event.synthesized) return KeyEventResult.handled;
+      if (event is KeyDownEvent) {
+        _activationKey = key;
+      } else if (event is KeyUpEvent && _activationKey == key) {
+        _activationKey = null;
+        // Wait for release so this press cannot activate the newly focused child.
+        _focusVisibleDescendant(node);
+      }
+      return KeyEventResult.handled;
+    }
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
@@ -104,8 +195,8 @@ class _RemoteScrollNavigationState extends State<RemoteScrollNavigation> {
     final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
     final readingController =
         node.hasPrimaryFocus && widget.readingController?.hasClients == true
-            ? widget.readingController
-            : null;
+        ? widget.readingController
+        : null;
     final position = readingController?.position ?? scrollable?.position;
     if (position == null || !position.hasContentDimensions) {
       return KeyEventResult.ignored;
@@ -116,11 +207,13 @@ class _RemoteScrollNavigationState extends State<RemoteScrollNavigation> {
           .clamp(position.minScrollExtent, position.maxScrollExtent)
           .toDouble();
       if ((target - position.pixels).abs() < 1) return false;
-      unawaited(position.animateTo(
-        target,
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOut,
-      ));
+      unawaited(
+        position.animateTo(
+          target,
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+        ),
+      );
       return true;
     }
 
@@ -149,10 +242,9 @@ class _RemoteScrollNavigationState extends State<RemoteScrollNavigation> {
   @override
   Widget build(BuildContext context) => FocusTraversalGroup(
     policy: _policy,
-    child: Focus(
-      canRequestFocus: widget.readingController != null,
+    child: Focus.withExternalFocusNode(
+      focusNode: _focusNode,
       autofocus: widget.autofocus,
-      onKeyEvent: _onKeyEvent,
       child: widget.child,
     ),
   );

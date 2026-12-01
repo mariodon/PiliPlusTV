@@ -26,6 +26,7 @@ import 'package:PiliPlus/common/widgets/gesture/image_tap_gesture_recognizer.dar
 import 'package:PiliPlus/common/widgets/image_viewer/image.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/loading_indicator.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/viewer.dart';
+import 'package:PiliPlus/common/widgets/remote_back_handler.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
 import 'package:PiliPlus/main.dart' show tmpPadding;
@@ -42,7 +43,7 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter/gestures.dart' show LongPressGestureRecognizer;
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide Image;
 import 'package:media_kit/media_kit.dart';
@@ -83,6 +84,7 @@ class _GalleryViewerState extends State<GalleryViewer>
   late final RxInt _currIndex;
   GlobalKey? _key;
   EdgeInsets? _padding;
+  late final bool _tvMode = Pref.tvMode;
 
   late bool _hasInit = false;
   Player? _player;
@@ -321,7 +323,7 @@ class _GalleryViewerState extends State<GalleryViewer>
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
+    final child = Listener(
       behavior: .opaque,
       onPointerDown: _onPointerDown,
       child: Stack(
@@ -355,6 +357,40 @@ class _GalleryViewerState extends State<GalleryViewer>
         ],
       ),
     );
+    if (!_tvMode) return child;
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (!(ModalRoute.of(context)?.isCurrent ?? true)) {
+          return KeyEventResult.ignored;
+        }
+        final back = RemoteBackHandler.handle(
+          event,
+          () => Navigator.of(context).pop(),
+        );
+        if (back == KeyEventResult.handled) return back;
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowRight) {
+          if (event is KeyDownEvent && !event.synthesized) {
+            _onChangePage?.call(
+              key == LogicalKeyboardKey.arrowLeft ? -1 : 1,
+            );
+          }
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.select ||
+            key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter ||
+            key == LogicalKeyboardKey.space ||
+            key == LogicalKeyboardKey.arrowUp ||
+            key == LogicalKeyboardKey.arrowDown) {
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: child,
+    );
   }
 
   Widget get _buildIndicator => Positioned(
@@ -377,7 +413,8 @@ class _GalleryViewerState extends State<GalleryViewer>
         alignment: Alignment.center,
         child: Obx(
           () => Text(
-            "${_currIndex.value + 1}/${widget.sources.length}",
+            '${_currIndex.value + 1}/${widget.sources.length}'
+            '${_tvMode ? '    确定：缩放 · 方向键：移动 / 原图切换 · 返回：关闭' : ''}',
             style: const TextStyle(color: Colors.white),
           ),
         ),
@@ -421,6 +458,15 @@ class _GalleryViewerState extends State<GalleryViewer>
         };
 
   Widget _itemBuilder(BuildContext context, int index) {
+    if (_tvMode) {
+      return Obx(
+        () => _buildItem(index, remoteActive: _currIndex.value == index),
+      );
+    }
+    return _buildItem(index);
+  }
+
+  Widget _buildItem(int index, {bool? remoteActive}) {
     final item = widget.sources[index];
     final Widget child;
     switch (item.sourceType) {
@@ -438,6 +484,7 @@ class _GalleryViewerState extends State<GalleryViewer>
           doubleTapGestureRecognizer: _doubleTapGestureRecognizer,
           horizontalDragGestureRecognizer: _horizontalDragGestureRecognizer,
           onChangePage: _onChangePage,
+          remoteActive: remoteActive,
         );
       case SourceType.networkImage:
         final isLongPic = item.isLongPic;
@@ -450,6 +497,7 @@ class _GalleryViewerState extends State<GalleryViewer>
           doubleTapGestureRecognizer: _doubleTapGestureRecognizer,
           horizontalDragGestureRecognizer: _horizontalDragGestureRecognizer,
           onChangePage: _onChangePage,
+          remoteActive: remoteActive,
           frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
             if (wasSynchronouslyLoaded) {
               return child;
@@ -476,6 +524,7 @@ class _GalleryViewerState extends State<GalleryViewer>
                   horizontalDragGestureRecognizer:
                       _horizontalDragGestureRecognizer,
                   onChangePage: _onChangePage,
+                  remoteActive: remoteActive,
                 );
                 // final isLongPic = item.isLongPic;
                 // return CachedNetworkImage(
@@ -514,6 +563,7 @@ class _GalleryViewerState extends State<GalleryViewer>
                   horizontalDragGestureRecognizer:
                       _horizontalDragGestureRecognizer,
                   onChangePage: _onChangePage,
+                  remoteActive: remoteActive,
                   child: FittedBox(
                     child: SimpleVideo(
                       controller: _videoController!,

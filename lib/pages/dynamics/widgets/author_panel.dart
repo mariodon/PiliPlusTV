@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/report.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/common/widgets/translucent_row.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -126,17 +127,25 @@ class AuthorPanel extends StatelessWidget {
     ];
     Widget header;
     if (moduleAuthor.type == 'AUTHOR_TYPE_NORMAL') {
-      header = GestureDetector(
-        onTap: () => {
-          feedBack(),
-          Get.toNamed('/member?mid=${moduleAuthor.mid}'),
-        },
-        child: TranslucentRow(
-          spacing: 10,
-          extraWidth: 50,
-          children: children,
-        ),
+      void openProfile() {
+        feedBack();
+        Get.toNamed('/member?mid=${moduleAuthor.mid}');
+      }
+
+      final author = TranslucentRow(
+        spacing: 10,
+        extraWidth: 50,
+        children: children,
       );
+      header = Pref.tvMode && !isSave
+          ? RemoteFocusOutline(
+              child: InkWell(
+                onTap: openProfile,
+                borderRadius: const BorderRadius.all(Radius.circular(6)),
+                child: author,
+              ),
+            )
+          : GestureDetector(onTap: openProfile, child: author);
     } else {
       header = Row(spacing: 10, children: children);
     }
@@ -154,6 +163,9 @@ class AuthorPanel extends StatelessWidget {
               icon: const Icon(Icons.more_vert_outlined, size: 18),
             ),
           );
+    if (Pref.tvMode && moreBtn != null) {
+      moreBtn = RemoteFocusOutline(child: moreBtn);
+    }
     final moduleTagText = !isDetail ? item.modules.moduleTag?.text : null;
     if (moduleTagText != null) {
       header = Row(

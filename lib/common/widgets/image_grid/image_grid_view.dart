@@ -23,6 +23,7 @@ import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_grid/image_grid_builder.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/gallery_viewer.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
@@ -31,7 +32,7 @@ import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
 import 'package:get/get_core/src/get_main.dart';
 import 'package:get/get_navigation/src/extension_navigation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -257,6 +258,42 @@ class ImageGridView extends StatelessWidget {
               onTap: onTap,
               child: child,
             );
+            if (Pref.tvMode) {
+              child = RemoteFocusOutline(
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    color: ColorScheme.of(context).primary,
+                    width: 3,
+                  ),
+                  borderRadius: borderRadius,
+                ),
+                child: FocusableActionDetector(
+                  shortcuts: const {
+                    SingleActivator(
+                      LogicalKeyboardKey.enter,
+                      includeRepeats: false,
+                    ): ActivateIntent(),
+                    SingleActivator(
+                      LogicalKeyboardKey.numpadEnter,
+                      includeRepeats: false,
+                    ): ActivateIntent(),
+                    SingleActivator(
+                      LogicalKeyboardKey.select,
+                      includeRepeats: false,
+                    ): ActivateIntent(),
+                  },
+                  actions: {
+                    ActivateIntent: CallbackAction<ActivateIntent>(
+                      onInvoke: (_) {
+                        onTap();
+                        return null;
+                      },
+                    ),
+                  },
+                  child: child,
+                ),
+              );
+            }
             return LayoutId(id: index, child: child);
           });
         },

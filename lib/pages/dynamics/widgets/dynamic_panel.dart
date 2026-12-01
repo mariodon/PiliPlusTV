@@ -75,11 +75,13 @@ class DynamicPanel extends StatelessWidget {
           'DYNAMIC_TYPE_MEDIALIST',
           'DYNAMIC_TYPE_COURSES_SEASON',
         }.contains(item.type);
+    final canRequestFocus = canOpen || isDetailPortraitW || !Pref.tvMode;
 
     Widget child = Material(
       type: MaterialType.transparency,
       child: InkWell(
-        canRequestFocus: canOpen || isDetailPortraitW || !Pref.tvMode,
+        canRequestFocus: canRequestFocus,
+        focusColor: canRequestFocus ? null : Colors.transparent,
         onTap: canOpen ? () => PageUtils.pushDynDetail(item) : null,
         onLongPress: showMore,
         onSecondaryTap: PlatformUtils.isMobile ? null : showMore,

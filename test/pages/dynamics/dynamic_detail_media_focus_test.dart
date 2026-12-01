@@ -102,6 +102,13 @@ void main() {
         await tester.pumpAndSettle();
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
+        // Enter the reading pane's controls before activating its media target.
+        expect(
+          Focus.of(tester.element(find.byType(ListView))).hasPrimaryFocus,
+          isTrue,
+        );
+        await tester.sendKeyEvent(confirm);
+        await tester.pumpAndSettle();
         expect(
           Focus.of(tester.element(find.text('直播入口'))).hasPrimaryFocus,
           isTrue,

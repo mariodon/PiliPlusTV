@@ -276,12 +276,15 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
             duration: const Duration(milliseconds: 300),
             child: IgnorePointer(
               ignoring: !showTitle,
-              child: AuthorPanel(
-                item: controller.dynItem,
-                isDetail: true,
-                onSetPubSetting: controller.onSetPubSetting,
-                onEdit: _onEdit,
-                onSetReplySubject: controller.onSetReplySubject,
+              child: ExcludeFocus(
+                excluding: !showTitle,
+                child: AuthorPanel(
+                  item: controller.dynItem,
+                  isDetail: true,
+                  onSetPubSetting: controller.onSetPubSetting,
+                  onEdit: _onEdit,
+                  onSetReplySubject: controller.onSetReplySubject,
+                ),
               ),
             ),
           );
@@ -460,6 +463,14 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
     );
     if (Pref.tvMode) {
       content = RemoteFocusOutline(
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: Theme.of(context).colorScheme.primary,
+              width: 3,
+            ),
+          ),
+        ),
         child: RemoteScrollNavigation(
           readingController: _contentScrollController,
           autofocus: true,
