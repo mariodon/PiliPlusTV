@@ -1,5 +1,4 @@
-import 'package:PiliPlus/common/widgets/remote_back_handler.dart';
-import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/player_popup_menu_item.dart';
 import 'package:material_ui/material_ui.dart';
 
 class PlaybackSpeedMenu extends StatelessWidget {
@@ -26,7 +25,9 @@ class PlaybackSpeedMenu extends StatelessWidget {
     itemBuilder: (_) => [
       for (final value in speeds)
         if (isTv)
-          _TvSpeedMenuItem(
+          PlayerPopupMenuItem<double>(
+            isTv: true,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             value: value,
             child: Semantics(
               selected: value == speed,
@@ -71,29 +72,6 @@ class PlaybackSpeedMenu extends StatelessWidget {
         style: const TextStyle(color: Colors.white, fontSize: 13),
         semanticsLabel: '$speed倍速',
       ),
-    ),
-  );
-}
-
-class _TvSpeedMenuItem extends PopupMenuItem<double> {
-  const _TvSpeedMenuItem({required super.value, required super.child})
-    : super(height: 48, padding: const EdgeInsets.symmetric(horizontal: 16));
-
-  @override
-  PopupMenuItemState<double, _TvSpeedMenuItem> createState() =>
-      _TvSpeedMenuItemState();
-}
-
-class _TvSpeedMenuItemState
-    extends PopupMenuItemState<double, _TvSpeedMenuItem> {
-  @override
-  Widget build(BuildContext context) => RemoteBackHandler(
-    // Dismiss on release so Back cannot also hide the underlying controls.
-    onBack: () => Navigator.of(context).maybePop(),
-    child: RemoteFocusOutline(
-      decoration: RemoteFocusOutline.playerDecoration,
-      position: DecorationPosition.background,
-      child: super.build(context),
     ),
   );
 }

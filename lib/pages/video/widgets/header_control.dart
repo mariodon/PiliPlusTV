@@ -9,6 +9,7 @@ import 'package:PiliPlus/common/widgets/dialog/report.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/marquee.dart';
 import 'package:PiliPlus/common/widgets/player_bar.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/http/danmaku.dart';
 import 'package:PiliPlus/http/danmaku_block.dart';
 import 'package:PiliPlus/http/live.dart';
@@ -1611,6 +1612,18 @@ class HeaderControlState extends State<HeaderControl>
   static const btnHeight = 34.0;
   static const btnStyle = ButtonStyle(padding: WidgetStatePropertyAll(.zero));
 
+  Widget _control({required Widget child}) => SizedBox(
+    width: btnWidth,
+    height: btnHeight,
+    child: Pref.tvMode
+        ? RemoteFocusOutline(
+            decoration: RemoteFocusOutline.playerDecoration,
+            position: DecorationPosition.background,
+            child: child,
+          )
+        : child,
+  );
+
   @override
   Widget build(BuildContext context) {
     final isFullScreen = this.isFullScreen;
@@ -1684,9 +1697,7 @@ class HeaderControlState extends State<HeaderControl>
             left: Row(
               mainAxisSize: .min,
               children: [
-                SizedBox(
-                  width: btnWidth,
-                  height: btnHeight,
+                _control(
                   child: IconButton(
                     tooltip: '返回',
                     style: btnStyle,
@@ -1705,9 +1716,7 @@ class HeaderControlState extends State<HeaderControl>
                 ),
                 if (!plPlayerController.isDesktopPip &&
                     (!isFullScreen || !isPortrait))
-                  SizedBox(
-                    width: btnWidth,
-                    height: btnHeight,
+                  _control(
                     child: IconButton(
                       tooltip: '返回主页',
                       style: btnStyle,
@@ -1730,9 +1739,7 @@ class HeaderControlState extends State<HeaderControl>
                   Obx(() {
                     final isAlwaysOnTop =
                         plPlayerController.isAlwaysOnTop.value;
-                    return SizedBox(
-                      width: btnWidth,
-                      height: btnHeight,
+                    return _control(
                       child: IconButton(
                         style: btnStyle,
                         tooltip: '${isAlwaysOnTop ? '取消' : ''}置顶',
@@ -1755,9 +1762,7 @@ class HeaderControlState extends State<HeaderControl>
                 if (!isFileSource) ...[
                   if (!isFSOrPip) ...[
                     if (videoDetailCtr.isUgc)
-                      SizedBox(
-                        width: btnWidth,
-                        height: btnHeight,
+                      _control(
                         child: IconButton(
                           tooltip: '听音频',
                           style: btnStyle,
@@ -1769,9 +1774,7 @@ class HeaderControlState extends State<HeaderControl>
                           ),
                         ),
                       ),
-                    SizedBox(
-                      width: btnWidth,
-                      height: btnHeight,
+                    _control(
                       child: IconButton(
                         tooltip: '投屏',
                         style: btnStyle,
@@ -1785,9 +1788,7 @@ class HeaderControlState extends State<HeaderControl>
                     ),
                   ],
                   if (kDebugMode || plPlayerController.enableSponsorBlock)
-                    SizedBox(
-                      width: btnWidth,
-                      height: btnHeight,
+                    _control(
                       child: IconButton(
                         tooltip: '提交片段',
                         style: btnStyle,
@@ -1803,9 +1804,7 @@ class HeaderControlState extends State<HeaderControl>
                 if (plPlayerController.enableBlock)
                   Obx(
                     () => videoDetailCtr.segmentProgressList.isNotEmpty
-                        ? SizedBox(
-                            width: btnWidth,
-                            height: btnHeight,
+                        ? _control(
                             child: IconButton(
                               tooltip: '片段信息',
                               style: btnStyle,
@@ -1820,9 +1819,7 @@ class HeaderControlState extends State<HeaderControl>
                         : const SizedBox.shrink(),
                   ),
                 if (!isPortrait || isFullScreen || PlatformUtils.isDesktop) ...[
-                  SizedBox(
-                    width: btnWidth,
-                    height: btnHeight,
+                  _control(
                     child: IconButton(
                       tooltip: '发弹幕',
                       style: btnStyle,
@@ -1834,9 +1831,7 @@ class HeaderControlState extends State<HeaderControl>
                       ),
                     ),
                   ),
-                  SizedBox(
-                    width: btnWidth,
-                    height: btnHeight,
+                  _control(
                     child: Obx(
                       () {
                         final enableShowDanmaku =
@@ -1870,9 +1865,7 @@ class HeaderControlState extends State<HeaderControl>
                     ),
                   ),
                 ],
-                SizedBox(
-                  width: btnWidth,
-                  height: btnHeight,
+                _control(
                   child: IconButton(
                     tooltip: '弹幕设置',
                     style: btnStyle,
@@ -1887,9 +1880,7 @@ class HeaderControlState extends State<HeaderControl>
                 if ((Platform.isAndroid && PiliAndroidHelper.isPipAvailable) ||
                     (Platform.isIOS && IOSPipHelper.isAvailable) ||
                     (PlatformUtils.isDesktop && !isFullScreen))
-                  SizedBox(
-                    width: btnWidth,
-                    height: btnHeight,
+                  _control(
                     child: IconButton(
                       tooltip: '画中画',
                       style: btnStyle,
@@ -1907,9 +1898,7 @@ class HeaderControlState extends State<HeaderControl>
                       ),
                     ),
                   ),
-                SizedBox(
-                  width: btnWidth,
-                  height: btnHeight,
+                _control(
                   child: IconButton(
                     tooltip: "更多设置",
                     style: btnStyle,

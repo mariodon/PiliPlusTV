@@ -52,6 +52,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/fullscreen_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/mpv_convert_webp.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/playback_speed_menu.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/player_popup_menu_item.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/tv_player_controls.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/tv_seek_feedback.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
@@ -774,21 +775,33 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           }
           final videoFormat = videoInfo.supportFormats!;
           final availableQa = videoInfo.dash!.video!.availableVideoQualities;
+          final isTv = Pref.tvMode;
           return PopupMenuButton<int>(
             tooltip: '画质',
-            requestFocus: Pref.tvMode,
+            requestFocus: isTv,
             initialValue: currentVideoQa.code,
-            color: Colors.black.withValues(alpha: 0.8),
+            color: Colors.black.withValues(alpha: isTv ? 0.95 : 0.8),
             itemBuilder: (context) {
               return List.generate(
                 videoFormat.length,
                 (index) {
                   final item = videoFormat[index];
                   final enabled = availableQa.contains(item.quality);
-                  return PopupMenuItem<int>(
+                  final title = Text(
+                    item.newDesc ?? item.quality.toString(),
+                    style: TextStyle(
+                      color: enabled ? Colors.white : const Color(0x62FFFFFF),
+                      fontSize: isTv ? 18 : 13,
+                      fontWeight: isTv ? FontWeight.w600 : null,
+                    ),
+                  );
+                  return PlayerPopupMenuItem<int>(
+                    isTv: isTv,
                     enabled: enabled,
-                    height: 35,
-                    padding: const EdgeInsets.only(left: 15, right: 10),
+                    height: isTv ? 48 : 35,
+                    padding: isTv
+                        ? const EdgeInsets.symmetric(horizontal: 16)
+                        : const EdgeInsets.only(left: 15, right: 10),
                     value: item.quality,
                     onTap: () async {
                       if (currentVideoQa.code == item.quality) {
@@ -813,15 +826,27 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                         );
                       }
                     },
-                    child: Text(
-                      item.newDesc ?? item.quality.toString(),
-                      style: enabled
-                          ? const TextStyle(color: Colors.white, fontSize: 13)
-                          : const TextStyle(
-                              color: Color(0x62FFFFFF),
-                              fontSize: 13,
+                    child: isTv
+                        ? Semantics(
+                            selected: currentVideoQa.code == item.quality,
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 24,
+                                  child: currentVideoQa.code == item.quality
+                                      ? const Icon(
+                                          Icons.check,
+                                          color: Colors.white,
+                                          size: 20,
+                                        )
+                                      : null,
+                                ),
+                                const SizedBox(width: 8),
+                                title,
+                              ],
                             ),
-                    ),
+                          )
+                        : title,
                   );
                 },
               );
@@ -1724,7 +1749,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     case .onlyShowFullScreen:
                       offstage =
                           showControls ||
-                          (!isFullScreen && !plPlayerController.isSeeking.value);
+                          (!isFullScreen &&
+                              !plPlayerController.isSeeking.value);
                     case .onlyHideFullScreen:
                       offstage =
                           showControls ||
@@ -1739,7 +1765,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     children: [
                       Obx(
                         () => ProgressBar(
-                          progress: seekTarget?.inSeconds ??
+                          progress:
+                              seekTarget?.inSeconds ??
                               plPlayerController.progress,
                           buffered: plPlayerController.buffered.value,
                           total: plPlayerController.duration.value,
@@ -2034,7 +2061,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           onActiveChanged: (active) {
             plPlayerController.remoteControlsActive = active;
           },
-          onBack: widget.onTvBack ??
+          onBack:
+              widget.onTvBack ??
               (isFullScreen
                   ? () => plPlayerController.triggerFullScreen(status: false)
                   : null),
