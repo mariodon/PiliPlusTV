@@ -154,11 +154,14 @@ class _VideoCardVState extends State<VideoCardV> {
             bottom: -2,
             width: 29,
             height: 29,
-            child: VideoPopupMenu(
-              popupKey: Pref.tvMode ? _menuKey : null,
-              iconSize: 17,
-              videoItem: videoItem,
-              onRemove: widget.onRemove,
+            child: ExcludeFocus(
+              excluding: Pref.tvMode,
+              child: VideoPopupMenu(
+                popupKey: Pref.tvMode ? _menuKey : null,
+                iconSize: 17,
+                videoItem: videoItem,
+                onRemove: widget.onRemove,
+              ),
             ),
           ),
       ],

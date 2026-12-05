@@ -129,6 +129,32 @@ void main() {
   }
 
   testWidgets(
+    'TV arrows skip three-dot buttons while pointer menus still work',
+    (tester) async {
+      final second = await selectSecondVideo(tester);
+      final first = Focus.of(tester.element(find.text('Video 1')));
+      for (var i = 0; i < 3; i++) {
+        await press(tester, LogicalKeyboardKey.arrowLeft);
+        expect(first.hasPrimaryFocus, isTrue);
+        await press(tester, LogicalKeyboardKey.arrowRight);
+        expect(second.hasPrimaryFocus, isTrue);
+      }
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(VideoCardV).last,
+          matching: find.byIcon(Icons.more_vert_outlined),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('访问：Owner 2'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(second.hasPrimaryFocus, isTrue);
+    },
+  );
+
+  testWidgets(
     'Menu opens the selected video actions once and Back restores its focus',
     (tester) async {
       final selected = await selectSecondVideo(tester);
