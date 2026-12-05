@@ -11,12 +11,16 @@ class RemoteScrollNavigation extends StatefulWidget {
     required this.child,
     this.readingController,
     this.autofocus = false,
+    this.readingTarget = false,
   });
 
   final Widget child;
 
   /// Makes a text/image pane itself a bounded remote reading target.
   final ScrollController? readingController;
+
+  /// Reads an item using its ancestor scrollable before entering its controls.
+  final bool readingTarget;
   final bool autofocus;
 
   @override
@@ -26,9 +30,12 @@ class RemoteScrollNavigation extends StatefulWidget {
 class _RemoteScrollNavigationState extends State<RemoteScrollNavigation> {
   TraversalDirection? _direction;
   LogicalKeyboardKey? _activationKey;
+  bool get _isReadingTarget =>
+      widget.readingController != null || widget.readingTarget;
+
   late final _focusNode = FocusNode(
-    canRequestFocus: widget.readingController != null,
-    descendantsAreTraversable: widget.readingController == null,
+    canRequestFocus: _isReadingTarget,
+    descendantsAreTraversable: !_isReadingTarget,
     onKeyEvent: _onKeyEvent,
   )..addListener(_updateTraversal);
   late final _policy = _ReadingTraversalPolicy(
@@ -41,15 +48,14 @@ class _RemoteScrollNavigationState extends State<RemoteScrollNavigation> {
     // An inactive pane is one reading stop, not its offscreen controls.
     // Direct focus restoration (for example after a dialog) still works.
     final interacting = _focusNode.hasFocus && !_focusNode.hasPrimaryFocus;
-    _focusNode.skipTraversal = widget.readingController != null && interacting;
-    _focusNode.descendantsAreTraversable =
-        widget.readingController == null || interacting;
+    _focusNode.skipTraversal = _isReadingTarget && interacting;
+    _focusNode.descendantsAreTraversable = !_isReadingTarget || interacting;
   }
 
   @override
   void didUpdateWidget(covariant RemoteScrollNavigation oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _focusNode.canRequestFocus = widget.readingController != null;
+    _focusNode.canRequestFocus = _isReadingTarget;
     _updateTraversal();
   }
 
@@ -130,8 +136,11 @@ class _RemoteScrollNavigationState extends State<RemoteScrollNavigation> {
   }
 
   void _focusVisibleDescendant(FocusNode node) {
-    final position = widget.readingController!.position;
-    final viewport = position.context.notificationContext?.findRenderObject();
+    final controller = widget.readingController;
+    if (controller != null && !controller.hasClients) return;
+    final position = controller?.position ??
+        Scrollable.maybeOf(node.context!, axis: Axis.vertical)?.position;
+    final viewport = position?.context.notificationContext?.findRenderObject();
     if (viewport is! RenderBox || !viewport.hasSize) return;
     if (!viewport.attached) return;
     final visibleRect = (viewport.localToGlobal(Offset.zero) & viewport.size)
@@ -168,7 +177,7 @@ class _RemoteScrollNavigationState extends State<RemoteScrollNavigation> {
     }
     final key = event.logicalKey;
     if (node.hasPrimaryFocus &&
-        widget.readingController?.hasClients == true &&
+        _isReadingTarget &&
         (key == LogicalKeyboardKey.enter ||
             key == LogicalKeyboardKey.numpadEnter ||
             key == LogicalKeyboardKey.select)) {

@@ -1,10 +1,12 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart';
 import 'package:PiliPlus/common/widgets/text_ellipsis/text_ellipsis.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
+import 'package:PiliPlus/pages/video/widgets/tv_video_route.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:dio/dio.dart';
@@ -12,6 +14,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -65,11 +68,100 @@ void main() {
     await GStorage.setting.put(SettingBoxKey.tvMode, true);
   });
 
+  tearDown(Get.reset);
+
   tearDownAll(() async {
     Request.dio.close(force: true);
     await Hive.close();
     await directory.delete(recursive: true);
   });
+
+  for (final confirm in [
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.select,
+  ]) {
+    testWidgets(
+      'long comment enters its visible image on ${confirm.keyLabel} release',
+      (tester) async {
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        final reply = ReplyInfo(
+          id: Int64(1),
+          member: Member(name: 'Author'),
+          content: Content(
+            message: List.filled(40, 'Long comment line').join('\n'),
+            pictures: [
+              Picture(imgSrc: '', imgWidth: 200, imgHeight: 2000),
+            ],
+          ),
+        );
+        await tester.pumpWidget(
+          GetMaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => TvVideoPanel(
+                      title: '评论详情',
+                      child: CustomScrollView(
+                        controller: scroll,
+                        slivers: [
+                          SliverToBoxAdapter(
+                            child: ReplyItemGrpc(
+                              replyItem: reply,
+                              replyLevel: 2,
+                              needDivider: false,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  child: const Text('Open comments'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open comments'));
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        final reading = FocusManager.instance.primaryFocus!;
+        final thumbnail = find.byWidgetPredicate(
+          (widget) => widget is Semantics &&
+              widget.properties.label == '图片，第 1 张，共 1 张',
+        );
+        final imageFocus = Focus.of(tester.element(thumbnail));
+        expect(reading.context!.findAncestorWidgetOfExactType<ReplyItemGrpc>(),
+            isNotNull);
+        expect(imageFocus.hasPrimaryFocus, isFalse);
+
+        final viewportTop = tester.getTopLeft(find.byType(CustomScrollView)).dy;
+        final imageTop = tester.getTopLeft(find.byType(ImageGridView)).dy;
+        scroll.jumpTo(scroll.offset + imageTop - viewportTop - 100);
+        await tester.pumpAndSettle();
+        final offset = scroll.offset;
+        expect(offset, greaterThan(0));
+        expect(reading.hasPrimaryFocus, isTrue);
+
+        await tester.sendKeyDownEvent(confirm);
+        await tester.sendKeyRepeatEvent(confirm);
+        await tester.pump();
+        expect(reading.hasPrimaryFocus, isTrue);
+        await tester.sendKeyUpEvent(confirm);
+        await tester.pumpAndSettle();
+        expect(imageFocus.hasPrimaryFocus, isTrue);
+        expect(scroll.offset, offset);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Open comments'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
 
   for (final brightness in Brightness.values) {
     testWidgets('TV nested comments retain readable backgrounds in $brightness', (

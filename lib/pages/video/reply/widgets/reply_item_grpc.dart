@@ -13,6 +13,7 @@ import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
 import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
+import 'package:PiliPlus/common/widgets/remote_scroll_navigation.dart';
 import 'package:PiliPlus/common/widgets/text_ellipsis/text_ellipsis.dart';
 import 'package:PiliPlus/common/widgets/text_more/text_more.dart';
 import 'package:PiliPlus/common/widgets/translucent_row.dart';
@@ -148,18 +149,21 @@ Widget _replyItemLayout({
     );
   }
 
+  final reading = Pref.tvMode && onTap == null;
+  child = InkWell(
+    canRequestFocus: !reading,
+    focusColor: Pref.tvMode ? Colors.transparent : null,
+    onTap: onTap,
+    onLongPress: onLongPress,
+    onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
+    child: child,
+  );
+  if (reading) {
+    child = RemoteScrollNavigation(readingTarget: true, child: child);
+  }
   return Material(
     type: MaterialType.transparency,
-    child: _replyReadingOutline(
-      colorScheme,
-      InkWell(
-        focusColor: Pref.tvMode ? Colors.transparent : null,
-        onTap: onTap,
-        onLongPress: onLongPress,
-        onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-        child: child,
-      ),
-    ),
+    child: _replyReadingOutline(colorScheme, child),
   );
 }
 
