@@ -93,6 +93,18 @@ final _colorsDark = [
 Widget _replyRemoteOutline(Widget child) =>
     Pref.tvMode ? RemoteFocusOutline(child: child) : child;
 
+Widget _replyReadingOutline(ColorScheme colorScheme, Widget child) {
+  if (!Pref.tvMode) return child;
+  return RemoteFocusOutline(
+    decoration: BoxDecoration(
+      border: Border(
+        left: BorderSide(color: colorScheme.primary, width: 3),
+      ),
+    ),
+    child: child,
+  );
+}
+
 Widget _replyItemLayout({
   required BuildContext context,
   required Widget content,
@@ -138,8 +150,10 @@ Widget _replyItemLayout({
 
   return Material(
     type: MaterialType.transparency,
-    child: _replyRemoteOutline(
+    child: _replyReadingOutline(
+      colorScheme,
       InkWell(
+        focusColor: Pref.tvMode ? Colors.transparent : null,
         onTap: onTap,
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
@@ -903,8 +917,9 @@ class ReplyItemGrpc extends StatelessWidget {
       ),
     );
 
-    return _replyRemoteOutline(InkWell(
+    return _replyReadingOutline(colorScheme, InkWell(
       borderRadius: borderRadius,
+      focusColor: Pref.tvMode ? Colors.transparent : null,
       onTap: () => replyReply?.call(replyItem, childReply.id.toInt()),
       onLongPress: showMore,
       onSecondaryTap: PlatformUtils.isMobile ? null : showMore,
