@@ -642,6 +642,9 @@ abstract final class Pref {
   static bool get tvMode =>
       _setting.get(SettingBoxKey.tvMode, defaultValue: DeviceUtils.isTV);
 
+  static bool get castDiscoveryEnabled =>
+      _setting.get(SettingBoxKey.castDiscoveryEnabled, defaultValue: true);
+
   static bool get horizontalScreen {
     if (tvMode) return true;
     bool? horizontalScreen = _setting.get(SettingBoxKey.horizontalScreen);

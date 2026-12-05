@@ -38,6 +38,7 @@ abstract final class SettingBoxKey {
       enableLongShowControl = 'enableLongShowControl',
       horizontalScreen = 'horizontalScreen',
       tvMode = 'tvMode',
+      castDiscoveryEnabled = 'castDiscoveryEnabled',
       CDNService = 'CDNService',
       disableAudioCDN = 'disableAudioCDN',
       autoPiP = 'autoPiP',
@@ -266,6 +267,7 @@ abstract final class LocalCacheKey {
   static const String historyPause = 'historyPause',
       blackMids = 'blackMids',
       danmakuFilterRules = 'danmakuFilterRules',
+      castDeviceUuid = 'castDeviceUuid',
       mixinKey = 'mixinKey',
       timeStamp = 'timeStamp';
 }

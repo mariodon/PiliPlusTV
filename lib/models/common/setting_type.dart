@@ -1,3 +1,4 @@
+import 'package:PiliPlus/pages/setting/models/cast_settings.dart';
 import 'package:PiliPlus/pages/setting/models/dm_settings.dart';
 import 'package:PiliPlus/pages/setting/models/dyn_settings.dart';
 import 'package:PiliPlus/pages/setting/models/extra_settings.dart';
@@ -14,6 +15,7 @@ enum SettingType {
   recommendSetting('推荐流设置'),
   videoSetting('音视频设置'),
   playSetting('播放器设置'),
+  castSetting('投屏设置'),
   dmSetting('弹幕设置'),
   replySetting('评论设置'),
   dynSetting('动态设置'),
@@ -31,6 +33,7 @@ enum SettingType {
     .recommendSetting => recommendSettings,
     .videoSetting => videoSettings,
     .playSetting => playSettings,
+    .castSetting => castSettings,
     .dmSetting => dmSettings,
     .dynSetting => dynSettings,
     .replySetting => replySettings,

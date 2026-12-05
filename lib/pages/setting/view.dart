@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
@@ -63,6 +65,11 @@ class _SettingPageState extends State<SettingPage> {
       type: .playSetting,
       subtitle: '双击/长按、全屏、后台播放、弹幕、字幕、底部进度条等',
       icon: Icon(Icons.touch_app_outlined),
+    ),
+    _SettingsModel(
+      type: .castSetting,
+      subtitle: '允许手机发现、设备信息与投屏状态',
+      icon: Icon(Icons.cast),
     ),
     _SettingsModel(
       type: .dmSetting,
@@ -183,6 +190,11 @@ class _SettingPageState extends State<SettingPage> {
         _buildSearchItem(theme),
         ..._items
             .take(_items.length - 1)
+            .where(
+              (item) =>
+                  item.type != .castSetting ||
+                  (Platform.isAndroid && Pref.tvMode),
+            )
             .map(
               (item) => ListTile(
                 autofocus: Pref.tvMode && item == _items.first,

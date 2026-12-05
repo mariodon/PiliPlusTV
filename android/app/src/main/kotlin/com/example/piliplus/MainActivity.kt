@@ -12,6 +12,9 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (!flutterEngine.plugins.has(CastDiscoveryPlugin::class.java)) {
+            flutterEngine.plugins.add(CastDiscoveryPlugin())
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.example.piliplus/device",
