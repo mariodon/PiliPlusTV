@@ -134,12 +134,14 @@ class CastMediaSource {
   const CastMediaSource({
     required this.url,
     this.audioUrl,
+    this.title = '',
     this.quality = 0,
     this.qualities = const [],
     this.headers = const {},
   });
   final String url;
   final String? audioUrl;
+  final String title;
   final int quality;
   final List<Map<String, dynamic>> qualities;
   final Map<String, String> headers;
@@ -370,7 +372,9 @@ class CastSessionPlayer implements CastPlayer {
           'danmakuState': {'open': state.danmaku},
           'playItem': _request?.playItem,
           'qn': _qualityInfo,
-          'title': _request?.title ?? '',
+          'title': _request?.title.isNotEmpty == true
+              ? _request!.title
+              : (_source?.title ?? ''),
           'url': _request?.url ?? '',
           'volume': (await _playback.getVolume()).round(),
           'speedInfo': _speedInfo(state),
@@ -412,7 +416,17 @@ class CastSessionPlayer implements CastPlayer {
             play: state.playState == 4,
           );
           _requireCurrent(generation);
-          _source = source;
+          final previousTitle = _source?.title ?? '';
+          _source = source.title.isNotEmpty || previousTitle.isEmpty
+              ? source
+              : CastMediaSource(
+                  url: source.url,
+                  audioUrl: source.audioUrl,
+                  title: previousTitle,
+                  quality: source.quality,
+                  qualities: source.qualities,
+                  headers: source.headers,
+                );
           _desiredQuality = quality;
           _emit('OnQnSwitch', _qualityInfo);
         } catch (_) {

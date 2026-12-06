@@ -193,7 +193,7 @@ class _CastPlaybackPageState extends State<CastPlaybackPage>
         const SizedBox(width: 8),
         Expanded(
           child: Text(
-            controller.title.isEmpty ? '投屏播放' : controller.title,
+            controller.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white, fontSize: 14),

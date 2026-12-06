@@ -11,6 +11,24 @@ void main() {
     client.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
+          if (options.uri.path == '/pgc/view/web/season') {
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'code': 0,
+                  'result': {
+                    'title': '番剧标题',
+                    'episodes': [
+                      {'id': 789, 'share_copy': '番剧标题 第1话'},
+                    ],
+                  },
+                },
+              ),
+            );
+            return;
+          }
           observed = options;
           handler.resolve(
             Response(
@@ -44,6 +62,7 @@ void main() {
       }),
     );
     expect(source.url, 'https://media.example/video.mp4');
+    expect(source.title, '番剧标题 第1话');
     expect(observed.uri.path, '/x/tv/playurl');
     expect(
       observed.queryParameters,

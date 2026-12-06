@@ -45,9 +45,11 @@ class AppCastPlaybackController implements CastPlaybackController {
   double _volume = 100;
   bool _danmaku = false;
   int _danmakuRevision = 0;
+  String _sourceTitle = '';
   String connectionName = '';
 
-  String get title => _request?.title ?? '';
+  String get title =>
+      _request?.title.isNotEmpty == true ? _request!.title : _sourceTitle;
   bool get isLive => _request?.isLive == true;
   int get danmakuRevision => _danmakuRevision;
   Duration get buffered => _player?.state.buffer ?? Duration.zero;
@@ -233,6 +235,9 @@ class AppCastPlaybackController implements CastPlaybackController {
           request.integer('cid') > 0 &&
           (identical(_request, request) ? _danmaku : request.danmakuEnabled);
       ++_danmakuRevision;
+      if (!identical(_request, request) || source.title.isNotEmpty) {
+        _sourceTitle = source.title;
+      }
       _request = request;
       _notify();
       try {
@@ -315,6 +320,7 @@ class AppCastPlaybackController implements CastPlaybackController {
       await _player?.stop();
       _state = 7;
       _request = null;
+      _sourceTitle = '';
       _danmaku = false;
       ++_danmakuRevision;
       _notify();
@@ -379,6 +385,7 @@ class AppCastPlaybackController implements CastPlaybackController {
     _player = null;
     video = null;
     _request = null;
+    _sourceTitle = '';
     await _wake(false);
     await _changes.close();
     updates.dispose();

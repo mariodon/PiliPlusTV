@@ -320,7 +320,7 @@ class CastUpnpHandler {
             generation,
             identifiers ? 'Play' : 'PlayUrl',
             identifiers
-                ? content
+                ? {if (title.isNotEmpty) 'title': title, ...content}
                 : {...?content, 'url': projection.url, 'title': title},
           ),
         );

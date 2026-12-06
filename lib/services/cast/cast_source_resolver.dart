@@ -44,6 +44,9 @@ class AppCastSourceResolver implements CastSourceResolver {
       return CastMediaSource(url: url);
     }
     final params = parameters(request, quality: quality);
+    final titleFuture = quality == null && request.title.isEmpty
+        ? _resolveTitle(request)
+        : null;
     AppSign.appSign(
       params,
       appkey: Constants.appKey,
@@ -69,11 +72,84 @@ class AppCastSourceResolver implements CastSourceResolver {
     if (code != 0) {
       throw CastPlaybackFailure(code);
     }
+    final title = titleFuture == null ? '' : await titleFuture;
+    if (_disposed) throw StateError('Cast resolver disposed');
     return decodeSource(
       body['data'] as Map<String, dynamic>,
       live: request.isLive,
       quality: quality ?? request.desiredQuality,
+      title: title,
     );
+  }
+
+  Future<String> _resolveTitle(CastMediaRequest request) async {
+    try {
+      final type = request.contentType;
+      if (type == 0 || type == 4) {
+        var aid = request.integer('aid');
+        final bvid = request.fields['bvid'] as String?;
+        if (aid <= 0 && bvid != null && IdUtils.bvRegexExact.hasMatch(bvid)) {
+          aid = IdUtils.bv2av(bvid);
+        }
+        if (aid <= 0) return '';
+        final res = await _client.get<Map<String, dynamic>>(
+          'https://api.bilibili.com/x/web-interface/view',
+          queryParameters: {'aid': aid},
+          options: Options(receiveTimeout: const Duration(seconds: 5)),
+          cancelToken: _cancel,
+        );
+        final data = res.data?['data'];
+        return data is Map ? (data['title'] as String? ?? '') : '';
+      }
+      if (type == 1 || type == 2) {
+        final epId = request.integer('epId');
+        final seasonId = request.integer('seasonId');
+        if (epId <= 0 && seasonId <= 0) return '';
+        final url = type == 1
+            ? 'https://api.bilibili.com/pgc/view/web/season'
+            : 'https://api.bilibili.com/pugv/view/web/season';
+        final res = await _client.get<Map<String, dynamic>>(
+          url,
+          queryParameters: {
+            if (epId > 0) 'ep_id': epId,
+            if (seasonId > 0) 'season_id': seasonId,
+          },
+          options: Options(receiveTimeout: const Duration(seconds: 5)),
+          cancelToken: _cancel,
+        );
+        final root = res.data?[type == 1 ? 'result' : 'data'];
+        if (root is! Map) return '';
+        if (epId > 0 && root['episodes'] is List) {
+          for (final item in root['episodes'] as List) {
+            if (item is Map && (item['id'] == epId || item['ep_id'] == epId)) {
+              for (final key in ['share_copy', 'show_title', 'long_title', 'title']) {
+                final text = item[key];
+                if (text is String && text.isNotEmpty) return text;
+              }
+            }
+          }
+        }
+        return (root['season_title'] as String?) ??
+            (root['title'] as String?) ??
+            '';
+      }
+      if (type == 3) {
+        final roomId = request.integer('roomId', request.integer('cid'));
+        if (roomId <= 0) return '';
+        final res = await _client.get<Map<String, dynamic>>(
+          'https://api.live.bilibili.com/xlive/web-room/v1/index/getH5InfoByRoom',
+          queryParameters: {'room_id': roomId},
+          options: Options(receiveTimeout: const Duration(seconds: 5)),
+          cancelToken: _cancel,
+        );
+        final data = res.data?['data'];
+        final roomInfo = data is Map ? data['room_info'] : null;
+        return roomInfo is Map ? (roomInfo['title'] as String? ?? '') : '';
+      }
+    } catch (_) {
+      // Title lookup is best-effort and must never fail playback.
+    }
+    return '';
   }
 
   static Map<String, dynamic> parameters(
@@ -136,6 +212,7 @@ class AppCastSourceResolver implements CastSourceResolver {
     Map<String, dynamic> data, {
     required bool live,
     required int quality,
+    String title = '',
   }) {
     final qualities = [
       for (final format in (data['support_formats'] as List? ?? const []))
@@ -166,6 +243,7 @@ class AppCastSourceResolver implements CastSourceResolver {
               validateCastUrl(url);
               return CastMediaSource(
                 url: url,
+                title: title,
                 quality: (data['quality'] as int?) ?? 0,
                 qualities: qualities,
                 headers: _mediaHeaders,
@@ -204,6 +282,7 @@ class AppCastSourceResolver implements CastSourceResolver {
       return CastMediaSource(
         url: videoUrl,
         audioUrl: audioUrl,
+        title: title,
         quality: selected.id,
         qualities: qualities,
         headers: _mediaHeaders,
@@ -224,6 +303,7 @@ class AppCastSourceResolver implements CastSourceResolver {
           ].join()}';
     return CastMediaSource(
       url: url,
+      title: title,
       quality: model.quality ?? 0,
       qualities: qualities,
       headers: _mediaHeaders,
