@@ -1,3 +1,57 @@
+import 'dart:convert';
+
+import 'package:PiliPlus/grpc/bilibili/community/service/dm/v1.pb.dart';
+import 'package:PiliPlus/utils/danmaku_utils.dart';
+import 'package:canvas_danmaku/canvas_danmaku.dart';
+import 'package:material_ui/material_ui.dart' show Colors;
+
+/// Shared video rendering, including the normal player's malformed-special guard.
+void addVideoDanmaku(
+  DanmakuController<DanmakuExtra> controller,
+  DanmakuElem element, {
+  required int weight,
+  required bool blockColorful,
+  required bool showVipDanmaku,
+}) {
+  if (element.weight < weight) return;
+  if (element.mode == 7) {
+    try {
+      controller.addDanmaku(
+        SpecialDanmakuContentItem<DanmakuExtra>.fromList(
+          DmUtils.decimalToColor(element.color),
+          element.fontsize.toDouble(),
+          jsonDecode(element.content.replaceAll('\n', '\\n')),
+          extra: VideoDanmaku(
+            id: element.id.toInt(),
+            mid: element.midHash,
+            like: element.likeCount.toInt(),
+          ),
+        ),
+      );
+    } catch (_) {}
+  } else {
+    controller.addDanmaku(
+      DanmakuContentItem<DanmakuExtra>(
+        element.content,
+        color: blockColorful
+            ? Colors.white
+            : DmUtils.decimalToColor(element.color),
+        type: DmUtils.getPosition(element.mode),
+        isColorful:
+            showVipDanmaku &&
+            element.colorful == DmColorfulType.VipGradualColor,
+        count: element.count > 1 ? element.count : null,
+        selfSend: element.isSelf,
+        extra: VideoDanmaku(
+          id: element.id.toInt(),
+          mid: element.midHash,
+          like: element.likeCount.toInt(),
+        ),
+      ),
+    );
+  }
+}
+
 sealed class DanmakuExtra {
   Object get mid;
   Object get id;
