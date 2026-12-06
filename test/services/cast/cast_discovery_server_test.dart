@@ -167,7 +167,7 @@ void main() {
       expect(xml, contains('<hostVersion>13</hostVersion>'));
       expect(xml, contains('<ottVersion>108900</ottVersion>'));
       expect(xml, contains('<channelName>master</channelName>'));
-      expect(xml, contains('<capability>8</capability>'));
+      expect(xml, contains('<capability>281</capability>'));
       expect(xml, contains('<serviceList>'));
       for (final type in _services.values) {
         expect(xml, contains('<serviceType>$type</serviceType>'));
@@ -296,18 +296,22 @@ void main() {
         expect(info['ottVersion'], 108900);
         expect(info['channelName'], 'master');
         for (final capability in [
-          'support4K',
           'supportGlobalLink',
           'supportLiveDanmaku',
-          'supportMultiSpeed',
           'supportMultiEpisode',
           'supportVideoList',
           'supportVideoCollection',
-          'supportLive',
         ]) {
           expect(info[capability], isFalse, reason: capability);
         }
-        expect(info['supportVideoDanmaku'], isTrue);
+        for (final capability in [
+          'support4K',
+          'supportVideoDanmaku',
+          'supportMultiSpeed',
+          'supportLive',
+        ]) {
+          expect(info[capability], isTrue, reason: capability);
+        }
         expect(info['enableHeartBeat'], isTrue);
       }
       for (final data in <List<int>>[

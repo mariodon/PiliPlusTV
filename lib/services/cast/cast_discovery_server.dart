@@ -116,15 +116,7 @@ class CastDiscoveryServer {
         'androidVersion': device.androidVersion,
         'ottVersion': device.ottVersion,
         'channelName': 'master',
-        'support4K': false,
-        'supportGlobalLink': false,
-        'supportLiveDanmaku': false,
-        'supportVideoDanmaku': true,
-        'supportMultiSpeed': false,
-        'supportMultiEpisode': false,
-        'supportVideoList': false,
-        'supportVideoCollection': false,
-        'supportLive': false,
+        ..._capabilities,
         'enableHeartBeat': true,
       }),
     );
@@ -140,6 +132,27 @@ class CastDiscoveryServer {
   static const _rootDevice = 'upnp:rootdevice';
   static const _maxAge = 1800;
   static const _maxPending = 64;
+  // Bit order matches official MediaRendererWrapper.setCapability.
+  static const _capabilities = {
+    'support4K': true,
+    'supportGlobalLink': false,
+    'supportLiveDanmaku': false,
+    'supportVideoDanmaku': true,
+    'supportMultiSpeed': true,
+    'supportMultiEpisode': false,
+    'supportVideoList': false,
+    'supportVideoCollection': false,
+    'supportLive': true,
+  };
+  static int get _capabilityMask {
+    var mask = 0;
+    var bit = 1;
+    for (final supported in _capabilities.values) {
+      if (supported) mask |= bit;
+      bit <<= 1;
+    }
+    return mask;
+  }
   static final _multicast = InternetAddress('239.255.255.250');
   static final _broadcast = InternetAddress('255.255.255.255');
   static final _digits = RegExp(r'^[0-9]+$');
@@ -820,7 +833,7 @@ class CastDiscoveryServer {
     <hostVersion>${device.androidVersion}</hostVersion>
     <ottVersion>${device.ottVersion}</ottVersion>
     <channelName>master</channelName>
-    <capability>8</capability>
+    <capability>$_capabilityMask</capability>
     <dlna:X_DLNADOC>DMR-1.50</dlna:X_DLNADOC>
     <dlna:X_DLNACAP>playcontainer-1-0</dlna:X_DLNACAP>
     <serviceList>
