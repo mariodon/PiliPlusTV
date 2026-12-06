@@ -291,7 +291,17 @@ class CastUpnpHandler {
         final contentType = content?['contentType'] ?? content?['ct'];
         final identifiers =
             content != null &&
-            (['aid', 'cid', 'epId', 'eid', 'seasonId', 'sid', 'bvid', 'bd'].any(
+            ([
+                  'aid',
+                  'cid',
+                  'epId',
+                  'eid',
+                  'seasonId',
+                  'sid',
+                  'bvid',
+                  'bd',
+                  'roomId',
+                ].any(
                   (key) =>
                       content[key] != null &&
                       content[key] != 0 &&

@@ -68,6 +68,17 @@ void main() {
     );
   });
 
+  test('bili_room_id query yields live content when no extension is present', () {
+    final projection = CastProjectionUri.parse(
+      'https://live.invalid/stream.flv?bili_room_id=7734200&token=abc',
+    );
+    expect(projection.content, {'roomId': 7734200, 'contentType': 3});
+    expect(
+      projection.url,
+      'https://live.invalid/stream.flv?bili_room_id=7734200&token=abc',
+    );
+  });
+
   test('callbacks must be literal same-peer HTTP addresses', () {
     final peer = InternetAddress.loopbackIPv4;
     expect(

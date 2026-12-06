@@ -122,7 +122,20 @@ void main() {
       expect(params['playurl_type'], expectedType);
       expect(params['object_id'], objectId);
       expect(params['cid'], type == 3 ? 987 : 456);
+      expect(params['mobi_app'], 'android_tv_yst');
+      expect(params['build'], 108900);
+      if (type == 3) {
+        expect(params['qn'], 10000);
+        expect(params['is_h265'], '1');
+        expect(params['is_dolby'], '0');
+      }
     }
+    final roomOnly = AppCastSourceResolver.parameters(
+      CastMediaRequest.play({'roomId': 7734200}),
+    );
+    expect(roomOnly['playurl_type'], 4);
+    expect(roomOnly['object_id'], 7734200);
+    expect(roomOnly['cid'], 7734200);
   });
 
   test('direct URL bypasses API and rejects non-HTTP schemes', () async {
@@ -143,21 +156,24 @@ void main() {
     }
   });
 
-  test('DASH selects target quality preferring AVC and live skips DRM', () {
+  test('DASH selects target quality by codec rank and highest audio, live skips DRM', () {
     final dash = AppCastSourceResolver.decodeSource(
       {
         'quality': 80,
         'dash': {
           'video': [
-            {'id': 120, 'codecid': 7, 'base_url': 'https://media.example/4k'},
+            {'id': 120, 'codecid': 13, 'base_url': 'https://media.example/4k-av1'},
+            {'id': 120, 'codecid': 12, 'base_url': 'https://media.example/4k-hevc'},
             {'id': 80, 'codecid': 12, 'baseUrl': 'https://media.example/hevc'},
             {'id': 80, 'codecid': 7, 'base_url': 'https://media.example/avc'},
           ],
           'audio': [
-            {'id': 30280, 'base_url': 'https://media.example/audio'},
+            {'id': 30280, 'base_url': 'https://media.example/audio-192k'},
+            {'id': 30216, 'base_url': 'https://media.example/audio-64k'},
           ],
         },
         'support_formats': [
+          {'quality': 120, 'new_description': '4K 超清', 'display_desc': '4K'},
           {'quality': 80, 'new_description': '1080P'},
         ],
       },
@@ -165,12 +181,31 @@ void main() {
       quality: 80,
     );
     expect(dash.url, 'https://media.example/avc');
-    expect(dash.audioUrl, 'https://media.example/audio');
+    expect(dash.audioUrl, 'https://media.example/audio-192k');
     expect(dash.quality, 80);
+
+    final dash4k = AppCastSourceResolver.decodeSource(
+      {
+        'quality': 120,
+        'dash': {
+          'video': [
+            {'id': 120, 'codecid': 13, 'base_url': 'https://media.example/4k-av1'},
+            {'id': 120, 'codecid': 12, 'base_url': 'https://media.example/4k-hevc'},
+          ],
+        },
+      },
+      live: false,
+      quality: 120,
+    );
+    expect(dash4k.url, 'https://media.example/4k-hevc');
+    expect(dash4k.quality, 120);
 
     final live = AppCastSourceResolver.decodeSource(
       {
         'quality': 10000,
+        'support_formats': [
+          {'quality': 10000, 'new_description': '原画', 'display_desc': ''},
+        ],
         'live_stream_v2': {
           'flv': [
             {
@@ -187,6 +222,7 @@ void main() {
       quality: 10000,
     );
     expect(live.url, 'https://media.example/live.flv');
+    expect(live.qualities.single['displayDesc'], '原画');
     expect(
       () => AppCastSourceResolver.decodeSource(
         {'playurl_status': 1},

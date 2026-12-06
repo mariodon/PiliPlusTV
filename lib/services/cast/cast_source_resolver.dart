@@ -183,15 +183,16 @@ class AppCastSourceResolver implements CastSourceResolver {
     final qn = quality ?? request.desiredQuality;
     return {
       'actionKey': 'appkey',
-      'mobi_app': 'android',
+      'mobi_app': 'android_tv_yst',
       'platform': 'android',
+      'build': 108900,
       'object_id': objectId,
       if (cid > 0) 'cid': cid,
       if (aid > 0) 'ogv_aid': aid,
       if (request.integer('seasonId') > 0)
         'season_id': request.integer('seasonId'),
       'playurl_type': type == 4 ? 1 : type + 1,
-      'qn': qn > 0 ? qn : 80,
+      'qn': qn > 0 ? qn : (request.isLive ? 10000 : 80),
       'fnval': 4048,
       'fnver': 0,
       'fourk': 1,
@@ -202,6 +203,8 @@ class AppCastSourceResolver implements CastSourceResolver {
       if (request.accessKey?.isNotEmpty == true)
         'mobile_access_key': request.accessKey,
       if (request.isLive) ...{
+        'is_dolby': '0',
+        'is_h265': '1',
         'live_formats': '0,1,2',
         'live_drm_types': '0',
       },
@@ -216,15 +219,7 @@ class AppCastSourceResolver implements CastSourceResolver {
   }) {
     final qualities = [
       for (final format in (data['support_formats'] as List? ?? const []))
-        <String, dynamic>{
-          'quality': format['quality'],
-          'description':
-              format['new_description'] ?? format['description'] ?? '',
-          'displayDesc': format['display_desc'] ?? '',
-          'superscript': format['superscript'] ?? '',
-          'needLogin': format['need_login'] == true,
-          'needVip': format['need_vip'] == true,
-        },
+        _decodeQuality(format as Map),
     ];
     if (live) {
       if ((data['playurl_status'] ?? 0) != 0) {
@@ -267,8 +262,7 @@ class AppCastSourceResolver implements CastSourceResolver {
                 selected.id > target &&
                 video.id < selected.id) ||
             (video.id == selected.id &&
-                video.codecid == 7 &&
-                selected.codecid != 7)) {
+                _codecRank(video.codecid) < _codecRank(selected.codecid))) {
           selected = video;
         }
       }
@@ -276,7 +270,7 @@ class AppCastSourceResolver implements CastSourceResolver {
       validateCastUrl(videoUrl);
       final audio = model.dash?.audio;
       final audioUrl = audio?.isNotEmpty == true
-          ? audio!.last.playUrls.first
+          ? audio!.first.playUrls.first
           : null;
       if (audioUrl != null) validateCastUrl(audioUrl);
       return CastMediaSource(
@@ -309,6 +303,30 @@ class AppCastSourceResolver implements CastSourceResolver {
       headers: _mediaHeaders,
     );
   }
+
+  static Map<String, dynamic> _decodeQuality(Map<dynamic, dynamic> format) {
+    final newDesc = format['new_description'] as String?;
+    final description = newDesc?.isNotEmpty == true
+        ? newDesc!
+        : (format['description'] as String? ?? '');
+    final rawDisplay = format['display_desc'] as String?;
+    return {
+      'quality': format['quality'],
+      'description': description,
+      'displayDesc': rawDisplay?.isNotEmpty == true ? rawDisplay! : description,
+      'superscript': format['superscript'] ?? '',
+      'needLogin': format['need_login'] == true,
+      'needVip': format['need_vip'] == true,
+    };
+  }
+
+  // Prefer AVC -> HEVC -> AV1 for TV hardware-decoder compatibility (incl. 4K).
+  static int _codecRank(int? codecid) => switch (codecid) {
+    7 => 0,
+    12 => 1,
+    13 => 2,
+    _ => 3,
+  };
 
   @override
   Future<void> dispose() async {

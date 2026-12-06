@@ -85,7 +85,11 @@ class CastMediaRequest {
   final Duration position;
   int integer(String key, [int fallback = 0]) =>
       castNumber(fields[key] ?? fallback, key).toInt();
-  int get contentType => integer('contentType', -1);
+  int get contentType {
+    final raw = integer('contentType', -1);
+    if (raw < 0 && integer('roomId') > 0) return 3;
+    return raw;
+  }
   String? get accessKey => fields['accessKey'] as String?;
   bool get isLive => contentType == 3;
   bool get danmakuEnabled => fields['isOpen'] == true;

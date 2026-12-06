@@ -46,6 +46,13 @@ class CastProjectionUri {
       }
       content = _object(_object(jsonDecode(plain))['content']);
     }
+    final biliRoomId = query['bili_room_id'];
+    if (content == null && biliRoomId != null) {
+      final roomId = int.tryParse(biliRoomId);
+      if (roomId != null && roomId > 0) {
+        content = {'roomId': roomId, 'contentType': 3};
+      }
+    }
     final synthetic = uri.scheme == 'bilibili' && uri.host == 'projection';
     if (encrypted == null && plain == null) {
       return CastProjectionUri(synthetic ? '' : value, content);

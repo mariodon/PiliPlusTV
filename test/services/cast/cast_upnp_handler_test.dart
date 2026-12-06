@@ -409,4 +409,17 @@ void main() {
     );
     expect(unsub!.statusCode, 200);
   });
+
+  test('SetAVTransportURI routes bili_room_id URL to live Play', () async {
+    final response = await _action(handler, 'SetAVTransportURI', {
+      'InstanceID': '0',
+      'CurrentURI': 'https://live.invalid/stream.flv?bili_room_id=7734200',
+      'CurrentURIMetaData': '',
+    });
+    expect(response.statusCode, 200);
+    await Future<void>.delayed(Duration.zero);
+    expect(player.calls.first.$1, 'Play');
+    expect(player.calls.first.$2['roomId'], 7734200);
+    expect(player.calls.first.$2['contentType'], 3);
+  });
 }
