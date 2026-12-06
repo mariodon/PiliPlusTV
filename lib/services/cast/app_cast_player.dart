@@ -1,0 +1,386 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/plugin/pl_player/playback_wakelock.dart';
+import 'package:PiliPlus/services/cast/cast_playback_page.dart';
+import 'package:PiliPlus/services/cast/cast_player.dart';
+import 'package:PiliPlus/services/cast/cast_source_resolver.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter_volume_controller/flutter_volume_controller.dart';
+import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+
+/// Isolated media_kit session that does not mutate normal player state.
+class AppCastPlayer extends CastSessionPlayer {
+  AppCastPlayer({
+    CastSourceResolver? resolver,
+    CastPlaybackController Function()? createController,
+  }) : super(
+         resolver: resolver ?? AppCastSourceResolver(),
+         createController: createController ?? AppCastPlaybackController.new,
+       );
+}
+
+class AppCastPlaybackController implements CastPlaybackController {
+  final updates = ValueNotifier<int>(0);
+  final _changes = StreamController<CastPlaybackSnapshot>.broadcast();
+  final List<StreamSubscription<dynamic>> _subscriptions = [];
+  Player? _player;
+  VideoController? video;
+  Route<void>? _route;
+  NavigatorState? _navigator;
+  CastMediaRequest? _request;
+  Future<void> _tail = Future.value();
+  Future<void>? _disposing;
+  bool _disposed = false;
+  bool _opening = false;
+  bool _stopped = true;
+  int _generation = 0;
+  int _state = 0;
+  bool _openError = false;
+  double _volume = 100;
+  bool _danmaku = false;
+  int _danmakuRevision = 0;
+  String connectionName = '';
+
+  String get title => _request?.title ?? '';
+  bool get isLive => _request?.isLive == true;
+  int get danmakuRevision => _danmakuRevision;
+  Duration get buffered => _player?.state.buffer ?? Duration.zero;
+  bool get buffering => _player?.state.buffering ?? false;
+  double get boostSpeed => Pref.enableAutoLongPressSpeed
+      ? snapshot.speed * 2
+      : Pref.longPressSpeedDefault;
+  int? get danmakuCid {
+    if (isLive) return null;
+    final cid = _request?.integer('cid') ?? 0;
+    return cid > 0 ? cid : null;
+  }
+
+  bool get _systemVolume => Platform.isAndroid || Platform.isIOS;
+
+  @override
+  Stream<CastPlaybackSnapshot> get changes => _changes.stream;
+
+  @override
+  CastPlaybackSnapshot get snapshot => CastPlaybackSnapshot(
+    playState: _state,
+    position: _player?.state.position ?? Duration.zero,
+    duration: _player?.state.duration ?? Duration.zero,
+    volume: _volume,
+    speed: _player?.state.rate ?? 1,
+    danmaku: _danmaku,
+  );
+
+  void _notify({int? errorCode}) {
+    if (_disposed) return;
+    final state = snapshot;
+    _changes.add(
+      errorCode == null
+          ? state
+          : CastPlaybackSnapshot(
+              playState: state.playState,
+              position: state.position,
+              duration: state.duration,
+              volume: state.volume,
+              speed: state.speed,
+              errorCode: errorCode,
+              danmaku: state.danmaku,
+            ),
+    );
+    updates.value++;
+  }
+
+  Future<void> _enqueue(Future<void> Function() operation) {
+    if (_disposed) return Future.error(StateError('Cast playback disposed'));
+    final result = _tail.then((_) async {
+      if (!_disposed) await operation();
+    });
+    _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
+  }
+
+  Future<void> _wake(bool enabled) =>
+      PlaybackWakeLock.instance.set(this, enabled);
+
+  bool _current(int generation) => !_disposed && generation == _generation;
+
+  void _requireCurrent(int generation) {
+    if (!_current(generation)) throw const CastPlaybackCancelled();
+  }
+
+  Future<void> _createPlayer(int generation) async {
+    if (_player != null) return;
+    final player = await Player.create();
+    if (!_current(generation)) {
+      await player.dispose();
+      return;
+    }
+    try {
+      final controller = await VideoController.create(
+        player,
+        configuration: const VideoControllerConfiguration(
+          androidAttachSurfaceAfterVideoParameters: false,
+        ),
+      );
+      if (!_current(generation)) {
+        await player.dispose();
+        return;
+      }
+      _player = player;
+      video = controller;
+      if (Platform.isAndroid) player.setProperty('force-window', 'no');
+      if (!_systemVolume) await player.setVolume(_volume);
+      final stream = player.stream;
+      _subscriptions.addAll([
+        stream.playing.listen((playing) {
+          if (_disposed || _opening || _stopped) return;
+          _state = playing
+              ? 4
+              : player.state.completed
+              ? 6
+              : 5;
+          _notify();
+          unawaited(_wake(playing));
+        }),
+        stream.completed.listen((completed) {
+          if (!_disposed && completed && !_opening && !_stopped) {
+            _state = 6;
+            _notify();
+          }
+        }),
+        stream.position.listen((_) {
+          if (!_opening) _notify();
+        }),
+        stream.duration.listen((_) {
+          if (!_opening) _notify();
+        }),
+        stream.buffer.listen((_) {
+          if (!_opening) _notify();
+        }),
+        stream.buffering.listen((_) {
+          if (!_opening) _notify();
+        }),
+        stream.error.listen((_) {
+          if (_disposed || _stopped) return;
+          _state = 8;
+          if (_opening) _openError = true;
+          _notify(errorCode: _opening ? null : -1);
+        }),
+      ]);
+    } catch (_) {
+      if (!identical(_player, player)) await player.dispose();
+      rethrow;
+    }
+  }
+
+  void _showRoute() {
+    if (_route != null) return;
+    final navigator = Get.key.currentState;
+    if (navigator == null) {
+      throw StateError('Application navigator unavailable');
+    }
+    final route = MaterialPageRoute<void>(
+      settings: const RouteSettings(name: '/cast'),
+      builder: (_) => CastPlaybackPage(controller: this),
+    );
+    _route = route;
+    _navigator = navigator;
+    unawaited(
+      navigator.push(route).then((_) {
+        if (identical(_route, route)) {
+          _route = null;
+          _navigator = null;
+          if (!_disposed) unawaited(stop());
+        }
+      }),
+    );
+  }
+
+  void _closeRoute() {
+    final route = _route;
+    final navigator = _navigator;
+    _route = null;
+    _navigator = null;
+    if (route != null && navigator != null && route.isActive) {
+      navigator.removeRoute(route);
+    }
+  }
+
+  @override
+  Future<void> open(
+    CastMediaSource source,
+    CastMediaRequest request, {
+    required Duration position,
+    required bool play,
+  }) {
+    if (_disposed) return Future.error(const CastPlaybackCancelled());
+    final generation = ++_generation;
+    return _enqueue(() async {
+      _requireCurrent(generation);
+      _opening = true;
+      _stopped = false;
+      _state = 2;
+      final speed = identical(_request, request)
+          ? snapshot.speed
+          : request.speed;
+      _danmaku =
+          !request.isLive &&
+          request.integer('cid') > 0 &&
+          (identical(_request, request) ? _danmaku : request.danmakuEnabled);
+      ++_danmakuRevision;
+      _request = request;
+      _notify();
+      try {
+        await _createPlayer(generation);
+        _requireCurrent(generation);
+        await PlPlayerController.pauseIfExists();
+        _requireCurrent(generation);
+        _showRoute();
+        final audio = source.audioUrl;
+        final url = audio == null
+            ? source.url
+            : 'edl://!no_chapters;%${utf8.encode(source.url).length}%${source.url};'
+                  '!new_stream;!no_chapters;%${utf8.encode(audio).length}%$audio';
+        _openError = false;
+        _player!.setMediaHeader(
+          userAgent: source.headers['user-agent'] ?? '',
+          referer: source.headers['referer'] ?? '',
+        );
+        await _player!.open(
+          Media(url, start: request.isLive ? null : position),
+          play: false,
+        );
+        _requireCurrent(generation);
+        if (_openError) throw StateError('Unable to open cast media');
+        if (speed <= 0 || speed > 4) {
+          throw const FormatException('Invalid playback speed');
+        }
+        await _player!.setRate(request.isLive ? 1 : speed);
+        _requireCurrent(generation);
+        _opening = false;
+        _state = 3;
+        _notify();
+        if (play) await _player!.play();
+        _requireCurrent(generation);
+        _state = _player!.state.playing ? 4 : 5;
+        _notify();
+        if (_state == 4) await _wake(true);
+      } catch (_) {
+        _requireCurrent(generation);
+        _state = 8;
+        _notify();
+        rethrow;
+      } finally {
+        _opening = false;
+      }
+    }).then((_) => _requireCurrent(generation));
+  }
+
+  Player get _activePlayer {
+    if (_player == null || _stopped) throw StateError('No active cast media');
+    return _player!;
+  }
+
+  @override
+  Future<void> pause() => _enqueue(() => _activePlayer.pause());
+  @override
+  Future<void> resume() => _enqueue(() => _activePlayer.play());
+
+  @override
+  Future<void> seek(Duration position) => _enqueue(() async {
+    if (isLive) throw UnsupportedError('Live seeking');
+    final player = _activePlayer;
+    final end = player.state.duration;
+    ++_danmakuRevision;
+    await player.seek(end > Duration.zero && position > end ? end : position);
+    _notify();
+  });
+
+  @override
+  Future<void> setSpeed(double speed) => _enqueue(() async {
+    await _activePlayer.setRate(speed);
+    _notify();
+  });
+
+  @override
+  Future<void> stop() {
+    ++_generation;
+    return _enqueue(() async {
+      _stopped = true;
+      await _player?.stop();
+      _state = 7;
+      _request = null;
+      _danmaku = false;
+      ++_danmakuRevision;
+      _notify();
+      _closeRoute();
+      await _wake(false);
+    });
+  }
+
+  @override
+  Future<double> getVolume() async {
+    if (_systemVolume) {
+      final volume = await FlutterVolumeController.getVolume();
+      if (volume == null) throw StateError('System volume unavailable');
+      _volume = volume * 100;
+    }
+    return _volume;
+  }
+
+  @override
+  Future<void> setVolume(double volume) => _enqueue(() async {
+    if (_systemVolume) {
+      await FlutterVolumeController.setVolume(volume / 100);
+    } else {
+      await _player?.setVolume(volume);
+    }
+    _volume = volume;
+    _notify();
+  });
+
+  @override
+  Future<void> setDanmaku(bool open) => _enqueue(() async {
+    if (danmakuCid == null) {
+      throw UnsupportedError('This media has no video danmaku');
+    }
+    if (_danmaku == open) return;
+    _danmaku = open;
+    _notify();
+  });
+
+  @override
+  Future<void> setConnection(bool connected, String name) async {
+    connectionName = connected ? name : '';
+    _notify();
+  }
+
+  @override
+  Future<void> dispose() {
+    if (_disposing case final pending?) return pending;
+    _disposed = true;
+    ++_generation;
+    _closeRoute();
+    return _disposing = _disposePlayback();
+  }
+
+  Future<void> _disposePlayback() async {
+    await _tail;
+    for (final subscription in _subscriptions) {
+      await subscription.cancel();
+    }
+    _subscriptions.clear();
+    await _player?.dispose();
+    _player = null;
+    video = null;
+    _request = null;
+    await _wake(false);
+    await _changes.close();
+    updates.dispose();
+  }
+}
