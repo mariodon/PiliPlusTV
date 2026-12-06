@@ -1,0 +1,239 @@
+import 'dart:convert';
+
+import 'package:PiliPlus/common/constants.dart';
+import 'package:PiliPlus/http/browser_ua.dart';
+import 'package:PiliPlus/models/video/play/url.dart';
+import 'package:PiliPlus/services/cast/cast_player.dart';
+import 'package:PiliPlus/utils/app_sign.dart';
+import 'package:PiliPlus/utils/id_utils.dart';
+import 'package:dio/dio.dart';
+
+/// Deliberately does not use Request(), its cookies, interceptors or account.
+/// The phone access key is sent only as mobile_access_key to the TV resolver.
+class AppCastSourceResolver implements CastSourceResolver {
+  AppCastSourceResolver({Dio? client})
+    : _client =
+          client ??
+          Dio(
+            BaseOptions(
+              baseUrl: 'https://api.bilibili.com',
+              connectTimeout: const Duration(seconds: 10),
+              receiveTimeout: const Duration(seconds: 20),
+              followRedirects: false,
+              headers: {'user-agent': BrowserUa.pc},
+            ),
+          );
+
+  final Dio _client;
+  final _cancel = CancelToken();
+  bool _disposed = false;
+
+  static const _mediaHeaders = {
+    'user-agent': BrowserUa.pc,
+    'referer': 'https://www.bilibili.com/',
+  };
+
+  @override
+  Future<CastMediaSource> resolve(
+    CastMediaRequest request, {
+    int? quality,
+  }) async {
+    if (_disposed) throw StateError('Cast resolver disposed');
+    if (request.url case final url? when url.isNotEmpty) {
+      validateCastUrl(url);
+      return CastMediaSource(url: url);
+    }
+    final params = parameters(request, quality: quality);
+    AppSign.appSign(
+      params,
+      appkey: Constants.appKey,
+      appsec: Constants.appSec,
+    );
+    late Response<Map<String, dynamic>> response;
+    try {
+      response = await _client.get<Map<String, dynamic>>(
+        'https://api.bilibili.com/x/tv/playurl',
+        queryParameters: params,
+        cancelToken: _cancel,
+      );
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      throw StateError(
+        'Cast source request failed (${error.type.name}'
+        '${status == null ? '' : ' HTTP $status'})',
+      );
+    }
+    if (_disposed) throw StateError('Cast resolver disposed');
+    final body = response.data!;
+    final code = castNumber(body['code'], 'resolver code').toInt();
+    if (code != 0) {
+      throw CastPlaybackFailure(code);
+    }
+    return decodeSource(
+      body['data'] as Map<String, dynamic>,
+      live: request.isLive,
+      quality: quality ?? request.desiredQuality,
+    );
+  }
+
+  static Map<String, dynamic> parameters(
+    CastMediaRequest request, {
+    int? quality,
+  }) {
+    final type = request.contentType;
+    if (![0, 1, 2, 3, 4].contains(type)) {
+      throw UnsupportedError('Play requires a supported contentType or URL');
+    }
+    var aid = request.integer('aid');
+    if (aid <= 0) {
+      if (request.fields['bvid'] case final String bvid) {
+        if (!IdUtils.bvRegexExact.hasMatch(bvid)) {
+          throw const FormatException('Invalid bvid');
+        }
+        aid = IdUtils.bv2av(bvid);
+      }
+    }
+    final cid = request.isLive
+        ? request.integer('roomId', request.integer('cid'))
+        : request.integer('cid');
+    final objectId = switch (type) {
+      1 || 2 => request.integer('epId'),
+      3 => cid,
+      _ => aid,
+    };
+    if (objectId <= 0 || (cid <= 0 && (type == 0 || type == 4))) {
+      throw const FormatException('Missing playable identifiers');
+    }
+    final qn = quality ?? request.desiredQuality;
+    return {
+      'actionKey': 'appkey',
+      'mobi_app': 'android',
+      'platform': 'android',
+      'object_id': objectId,
+      if (cid > 0) 'cid': cid,
+      if (aid > 0) 'ogv_aid': aid,
+      if (request.integer('seasonId') > 0)
+        'season_id': request.integer('seasonId'),
+      'playurl_type': type == 4 ? 1 : type + 1,
+      'qn': qn > 0 ? qn : 80,
+      'fnval': 4048,
+      'fnver': 0,
+      'fourk': 1,
+      'is_proj': 1,
+      'from_outside': 1,
+      'device_type': 1,
+      'protocol': 0,
+      if (request.accessKey?.isNotEmpty == true)
+        'mobile_access_key': request.accessKey,
+      if (request.isLive) ...{
+        'live_formats': '0,1,2',
+        'live_drm_types': '0',
+      },
+    };
+  }
+
+  static CastMediaSource decodeSource(
+    Map<String, dynamic> data, {
+    required bool live,
+    required int quality,
+  }) {
+    final qualities = [
+      for (final format in (data['support_formats'] as List? ?? const []))
+        <String, dynamic>{
+          'quality': format['quality'],
+          'description':
+              format['new_description'] ?? format['description'] ?? '',
+          'displayDesc': format['display_desc'] ?? '',
+          'superscript': format['superscript'] ?? '',
+          'needLogin': format['need_login'] == true,
+          'needVip': format['need_vip'] == true,
+        },
+    ];
+    if (live) {
+      if ((data['playurl_status'] ?? 0) != 0) {
+        throw StateError('Live stream is offline');
+      }
+      final streams = data['live_stream_v2'] ?? data['live_stream'];
+      if (streams is Map) {
+        for (final format in ['ts', 'flv', 'fmp4']) {
+          for (final item in (streams[format] as List? ?? const [])) {
+            if (item is Map &&
+                (item['drm_key_systems'] as List?)?.isNotEmpty == true) {
+              continue;
+            }
+            final url = item is String ? item : item['url'] as String?;
+            if (url != null && url.isNotEmpty) {
+              validateCastUrl(url);
+              return CastMediaSource(
+                url: url,
+                quality: (data['quality'] as int?) ?? 0,
+                qualities: qualities,
+                headers: _mediaHeaders,
+              );
+            }
+          }
+        }
+      }
+      throw StateError('No supported live stream');
+    }
+    final model = PlayUrlModel.fromJson(data);
+    final videos = model.dash?.video;
+    if (videos != null && videos.isNotEmpty) {
+      final target = quality > 0 ? quality : model.quality ?? 80;
+      VideoItem? selected;
+      for (final video in videos) {
+        if (selected == null ||
+            (video.id <= target &&
+                (selected.id > target || video.id > selected.id)) ||
+            (video.id > target &&
+                selected.id > target &&
+                video.id < selected.id) ||
+            (video.id == selected.id &&
+                video.codecid == 7 &&
+                selected.codecid != 7)) {
+          selected = video;
+        }
+      }
+      final videoUrl = selected!.playUrls.first;
+      validateCastUrl(videoUrl);
+      final audio = model.dash?.audio;
+      final audioUrl = audio?.isNotEmpty == true
+          ? audio!.last.playUrls.first
+          : null;
+      if (audioUrl != null) validateCastUrl(audioUrl);
+      return CastMediaSource(
+        url: videoUrl,
+        audioUrl: audioUrl,
+        quality: selected.id,
+        qualities: qualities,
+        headers: _mediaHeaders,
+      );
+    }
+    final durls = model.durl;
+    if (durls == null || durls.isEmpty) {
+      throw StateError('No playable media source');
+    }
+    final urls = [for (final part in durls) part.playUrls.first];
+    for (final url in urls) {
+      validateCastUrl(url);
+    }
+    final url = urls.length == 1
+        ? urls.single
+        : 'edl://!no_chapters;${[
+            for (var i = 0; i < urls.length; i++) '%${utf8.encode(urls[i]).length}%${urls[i]}${durls[i].length == null ? '' : ',length=${durls[i].length! / 1000}'};',
+          ].join()}';
+    return CastMediaSource(
+      url: url,
+      quality: model.quality ?? 0,
+      qualities: qualities,
+      headers: _mediaHeaders,
+    );
+  }
+
+  @override
+  Future<void> dispose() async {
+    _disposed = true;
+    _cancel.cancel();
+    _client.close(force: true);
+  }
+}
