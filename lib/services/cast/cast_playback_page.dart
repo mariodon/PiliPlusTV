@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/audio_video_progress_bar.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/plugin/pl_player/models/tv_seek_preview.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/app_bar_ani.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/player_popup_menu_item.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/tv_player_controls.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/tv_seek_feedback.dart';
 import 'package:PiliPlus/services/cast/app_cast_player.dart';
@@ -57,6 +59,8 @@ class _CastPlaybackPageState extends State<CastPlaybackPage>
   Future<void> _run(Future<void> Function() action) async {
     try {
       await action();
+    } on CastPlaybackCancelled {
+      // A newer cast command or stop took over playback.
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -143,6 +147,89 @@ class _CastPlaybackPageState extends State<CastPlaybackPage>
     icon: Icon(icon, size: 20, color: Colors.white, semanticLabel: label),
     onTap: onTap,
   );
+
+  Widget _qualityButton() {
+    final current = controller.quality;
+    final options = [
+      for (final item in controller.qualities)
+        if (item['quality'] is int) item,
+    ];
+    return RemoteFocusOutline(
+      decoration: RemoteFocusOutline.playerDecoration,
+      position: DecorationPosition.background,
+      child: PopupMenuButton<int>(
+        tooltip: '清晰度',
+        requestFocus: true,
+        initialValue: current,
+        color: Colors.black.withValues(alpha: 0.95),
+        onSelected: (qn) {
+          if (qn == current) return;
+          unawaited(_run(() => controller.switchQuality(qn)));
+        },
+        itemBuilder: (_) => [
+          for (final item in options)
+            _qualityMenuItem(item, selected: item['quality'] == current),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Text(
+            controller.qualityLabel,
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+          ),
+        ),
+      ),
+    );
+  }
+
+  PopupMenuItem<int> _qualityMenuItem(
+    Map<String, dynamic> item, {
+    required bool selected,
+  }) {
+    final qn = item['quality'] as int;
+    final description = item['description'] as String?;
+    final displayDesc = item['displayDesc'] as String?;
+    final label = description?.isNotEmpty == true
+        ? description!
+        : displayDesc?.isNotEmpty == true
+        ? displayDesc!
+        : '$qn';
+    final badge = item['superscript'] as String? ?? '';
+    return PlayerPopupMenuItem<int>(
+      isTv: true,
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      value: qn,
+      child: Semantics(
+        selected: selected,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 24,
+              child: selected
+                  ? const Icon(Icons.check, color: Colors.white, size: 20)
+                  : null,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (badge.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Text(
+                badge,
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _progress(
     CastPlaybackSnapshot state,
@@ -267,6 +354,7 @@ class _CastPlaybackPageState extends State<CastPlaybackPage>
                 style: TextStyle(color: Colors.white, fontSize: 12),
               ),
             const Spacer(),
+            if (controller.canSwitchQuality) _qualityButton(),
             if (controller.danmakuCid != null)
               _button(
                 state.danmaku ? CustomIcons.dm_on : CustomIcons.dm_off,

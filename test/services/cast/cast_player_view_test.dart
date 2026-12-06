@@ -16,10 +16,36 @@ class _ViewController extends AppCastPlaybackController {
   double speed = 1;
   double volume = 50;
   final speeds = <double>[];
+  final switchedQualities = <int>[];
+  int currentQuality = 80;
+  List<Map<String, dynamic>> availableQualities = const [];
   Duration? lastSeek;
 
   @override
   bool get isLive => live;
+  @override
+  int get quality => currentQuality;
+  @override
+  List<Map<String, dynamic>> get qualities => availableQualities;
+  @override
+  bool get canSwitchQuality => availableQualities.isNotEmpty;
+  @override
+  String get qualityLabel {
+    for (final item in availableQualities) {
+      if (item['quality'] == currentQuality) {
+        return (item['displayDesc'] as String?) ??
+            (item['description'] as String?) ??
+            '';
+      }
+    }
+    return availableQualities.isNotEmpty ? '画质' : '';
+  }
+  @override
+  Future<void> switchQuality(int qn) async {
+    switchedQualities.add(qn);
+    currentQuality = qn;
+    updates.value++;
+  }
   @override
   Duration get buffered => const Duration(seconds: 60);
   @override
@@ -212,6 +238,41 @@ void main() {
     expect(find.text('直播'), findsOneWidget);
     expect(find.byType(ProgressBar), findsNothing);
     expect(find.byTooltip('关闭弹幕'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('TV quality menu switches quality and updates footer label', (
+    tester,
+  ) async {
+    final controller = await open(tester);
+    controller
+      ..currentQuality = 80
+      ..availableQualities = const [
+        {
+          'quality': 120,
+          'description': '4K 超清',
+          'displayDesc': '4K',
+          'superscript': 'VIP',
+        },
+        {
+          'quality': 80,
+          'description': '1080P 高清',
+          'displayDesc': '1080P',
+          'superscript': '',
+        },
+      ];
+    controller.updates.value++;
+    await tester.pump();
+
+    await press(tester, LogicalKeyboardKey.contextMenu);
+    expect(find.text('1080P'), findsOneWidget);
+    await tester.tap(find.text('1080P'));
+    await tester.pumpAndSettle();
+    expect(find.text('4K 超清'), findsOneWidget);
+    await tester.tap(find.text('4K 超清'));
+    await tester.pumpAndSettle();
+    expect(controller.switchedQualities, [120]);
+    expect(find.text('4K'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

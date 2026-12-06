@@ -16,16 +16,32 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 /// Isolated media_kit session that does not mutate normal player state.
 class AppCastPlayer extends CastSessionPlayer {
-  AppCastPlayer({
+  factory AppCastPlayer({
     CastSourceResolver? resolver,
     CastPlaybackController Function()? createController,
-  }) : super(
-         resolver: resolver ?? AppCastSourceResolver(),
-         createController: createController ?? AppCastPlaybackController.new,
-       );
+  }) {
+    late final AppCastPlayer player;
+    player = AppCastPlayer._(
+      resolver: resolver ?? AppCastSourceResolver(),
+      createController:
+          createController ??
+          () => AppCastPlaybackController(
+            onSwitchQuality: (qn) => player.handle('SwitchQn', {'qn': qn}),
+          ),
+    );
+    return player;
+  }
+
+  AppCastPlayer._({
+    required super.resolver,
+    required super.createController,
+  });
 }
 
 class AppCastPlaybackController implements CastPlaybackController {
+  AppCastPlaybackController({this.onSwitchQuality});
+
+  final Future<void> Function(int quality)? onSwitchQuality;
   final updates = ValueNotifier<int>(0);
   final _changes = StreamController<CastPlaybackSnapshot>.broadcast();
   final List<StreamSubscription<dynamic>> _subscriptions = [];
@@ -46,11 +62,27 @@ class AppCastPlaybackController implements CastPlaybackController {
   bool _danmaku = false;
   int _danmakuRevision = 0;
   String _sourceTitle = '';
+  int _quality = 0;
+  List<Map<String, dynamic>> _qualities = const [];
   String connectionName = '';
 
   String get title =>
       _request?.title.isNotEmpty == true ? _request!.title : _sourceTitle;
   bool get isLive => _request?.isLive == true;
+  int get quality => _quality;
+  List<Map<String, dynamic>> get qualities => _qualities;
+  bool get canSwitchQuality => onSwitchQuality != null && _qualities.isNotEmpty;
+  String get qualityLabel {
+    for (final item in _qualities) {
+      if (item['quality'] == _quality) {
+        final display = item['displayDesc'] as String?;
+        if (display != null && display.isNotEmpty) return display;
+        final desc = item['description'] as String?;
+        if (desc != null && desc.isNotEmpty) return desc;
+      }
+    }
+    return _qualities.isNotEmpty ? '画质' : '';
+  }
   int get danmakuRevision => _danmakuRevision;
   Duration get buffered => _player?.state.buffer ?? Duration.zero;
   bool get buffering => _player?.state.buffering ?? false;
@@ -117,7 +149,18 @@ class AppCastPlaybackController implements CastPlaybackController {
 
   Future<void> _createPlayer(int generation) async {
     if (_player != null) return;
-    final player = await Player.create();
+    final hwdec = Pref.enableHA ? Pref.hardwareDecoding : null;
+    final options = <String, String>{
+      'video-sync': Pref.videoSync,
+      if (Platform.isAndroid) 'ao': Pref.audioOutput,
+    };
+    final autosync = Pref.autosync;
+    if (autosync != '0') {
+      options['autosync'] = autosync;
+    }
+    final player = await Player.create(
+      configuration: PlayerConfiguration(options: options),
+    );
     if (!_current(generation)) {
       await player.dispose();
       return;
@@ -125,8 +168,10 @@ class AppCastPlaybackController implements CastPlaybackController {
     try {
       final controller = await VideoController.create(
         player,
-        configuration: const VideoControllerConfiguration(
+        configuration: VideoControllerConfiguration(
+          enableHardwareAcceleration: hwdec != null,
           androidAttachSurfaceAfterVideoParameters: false,
+          hwdec: hwdec,
         ),
       );
       if (!_current(generation)) {
@@ -238,6 +283,8 @@ class AppCastPlaybackController implements CastPlaybackController {
       if (!identical(_request, request) || source.title.isNotEmpty) {
         _sourceTitle = source.title;
       }
+      _quality = source.quality;
+      _qualities = List.unmodifiable(source.qualities);
       _request = request;
       _notify();
       try {
@@ -312,6 +359,14 @@ class AppCastPlaybackController implements CastPlaybackController {
     _notify();
   });
 
+  Future<void> switchQuality(int quality) {
+    final switcher = onSwitchQuality;
+    if (switcher == null) {
+      return Future.error(UnsupportedError('Quality switching unavailable'));
+    }
+    return switcher(quality);
+  }
+
   @override
   Future<void> stop() {
     ++_generation;
@@ -321,6 +376,8 @@ class AppCastPlaybackController implements CastPlaybackController {
       _state = 7;
       _request = null;
       _sourceTitle = '';
+      _quality = 0;
+      _qualities = const [];
       _danmaku = false;
       ++_danmakuRevision;
       _notify();
@@ -386,6 +443,8 @@ class AppCastPlaybackController implements CastPlaybackController {
     video = null;
     _request = null;
     _sourceTitle = '';
+    _quality = 0;
+    _qualities = const [];
     await _wake(false);
     await _changes.close();
     updates.dispose();
