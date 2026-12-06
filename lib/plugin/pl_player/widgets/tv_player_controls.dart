@@ -56,6 +56,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
   LogicalKeyboardKey? _confirmKey;
   FocusNode? _confirmFocus;
   bool _boosting = false;
+  final _pointers = <int>{};
 
   @override
   void initState() {
@@ -213,6 +214,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _resumed = state == AppLifecycleState.resumed;
     if (!_resumed) {
+      _pointers.clear();
       _cancelSeek();
       _cancelConfirm();
     }
@@ -283,6 +285,7 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
       _focus.hasFocus &&
       _routeCurrent &&
       _resumed &&
+      _pointers.isEmpty &&
       !HardwareKeyboard.instance.logicalKeysPressed.any(_isConfirmKey);
 
   // Observe activity even when a child button consumes the key event.
@@ -426,9 +429,23 @@ class _TvPlayerControlsState extends State<TvPlayerControls>
         focusNode: _focus,
         skipTraversal: widget.visible,
         onKeyEvent: _onKey,
-        child: ExcludeFocus(
-          excluding: !widget.visible,
-          child: widget.child,
+        child: Listener(
+          onPointerDown: (event) {
+            _pointers.add(event.pointer);
+            _restartHideTimer();
+          },
+          onPointerUp: (event) {
+            _pointers.remove(event.pointer);
+            _restartHideTimer();
+          },
+          onPointerCancel: (event) {
+            _pointers.remove(event.pointer);
+            _restartHideTimer();
+          },
+          child: ExcludeFocus(
+            excluding: !widget.visible,
+            child: widget.child,
+          ),
         ),
       ),
     ),

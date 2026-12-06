@@ -152,6 +152,23 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets(
+    'held pointer pauses hiding and release starts a fresh interval',
+    (tester) async {
+      await open(tester);
+      await tester.pump(const Duration(seconds: 4));
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.info_outline)),
+      );
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.byIcon(Icons.info_outline), findsOneWidget);
+      await gesture.up();
+      await tester.pump();
+      await expectTimeout(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('unrelated player rebuilds do not keep idle controls visible', (
     tester,
   ) async {

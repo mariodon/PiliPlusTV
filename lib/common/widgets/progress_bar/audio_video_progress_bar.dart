@@ -404,8 +404,10 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
   // track of that so that while the user is dragging the thumb at the same
   // time as a [progress] update there won't be a conflict.
   bool _userIsDraggingThumb = false;
+  bool _dragCancelled = false;
 
   void _onDragStart(DragStartDetails details) {
+    _dragCancelled = false;
     // _hoverDx = null;
     _userIsDraggingThumb = true;
     _updateThumbPosition(details.localPosition);
@@ -431,7 +433,9 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
 
   void _onDragEnd(DragEndDetails details) {
     onDragEnd?.call();
-    onSeek?.call(_currentThumbDurationInMilliseconds());
+    if (!_dragCancelled) {
+      onSeek?.call(_currentThumbDurationInMilliseconds());
+    }
     _finishDrag();
   }
 
@@ -664,6 +668,10 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     assert(debugHandleEvent(event, entry));
     if (event is PointerDownEvent) {
       _drag?.addPointer(event);
+      return;
+    }
+    if (event is PointerCancelEvent) {
+      _dragCancelled = true;
       return;
     }
     if (event is PointerHoverEvent && __onHover != null) {
