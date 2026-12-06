@@ -23,6 +23,7 @@ import io.flutter.plugin.common.PluginRegistry
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.SocketException
+import java.security.MessageDigest
 
 class CastDiscoveryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     EventChannel.StreamHandler, ActivityAware, PluginRegistry.RequestPermissionsResultListener {
@@ -116,11 +117,7 @@ class CastDiscoveryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                     null
                 }
                 "getNetworkInterfaces" -> getNetworkInterfaces()
-                "getDeviceInfo" -> mapOf(
-                    "androidVersion" to Build.VERSION.SDK_INT,
-                    "modelName" to Build.MODEL,
-                    "brandName" to Build.BRAND,
-                )
+                "getDeviceInfo" -> getDeviceInfo()
                 "requestLocalNetworkPermission" -> {
                     requestLocalNetworkPermission(call.argument<Boolean>("request") ?: true, result)
                     return
@@ -138,6 +135,41 @@ class CastDiscoveryPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
             return
         }
         result.success(response)
+    }
+
+    private fun getDeviceInfo(): Map<String, Any> {
+        val context = checkNotNull(applicationContext)
+        return mapOf(
+            "androidVersion" to Build.VERSION.SDK_INT,
+            "modelName" to Build.MODEL,
+            "brandName" to Build.BRAND,
+            "manufacturer" to Build.MANUFACTURER,
+            "appSignature" to getAppSignature(context),
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getAppSignature(context: Context): String {
+        // Match NirvanaControl's legacy first-certificate semantics, including key rotation.
+        val signatures = try {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.GET_SIGNATURES,
+            ).signatures
+        } catch (error: PackageManager.NameNotFoundException) {
+            Log.w(TAG, "Unable to read installed application signature", error)
+            return ""
+        }
+        val certificate = signatures?.firstOrNull() ?: return ""
+        val digest = MessageDigest.getInstance("MD5").digest(certificate.toByteArray())
+        val hex = "0123456789abcdef"
+        val encoded = CharArray(digest.size * 2)
+        for (index in digest.indices) {
+            val value = digest[index].toInt() and 0xff
+            encoded[index * 2] = hex[value ushr 4]
+            encoded[index * 2 + 1] = hex[value and 0x0f]
+        }
+        return String(encoded)
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {

@@ -4,6 +4,11 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:PiliPlus/services/cast/cast_player.dart';
+import 'package:PiliPlus/services/cast/cast_tcp_server.dart';
+import 'package:PiliPlus/services/cast/cast_upnp_handler.dart';
+import 'package:PiliPlus/services/cast/cast_xml.dart';
+
 class CastDiscoveryDevice {
   const CastDiscoveryDevice({
     required this.uuid,
@@ -11,6 +16,11 @@ class CastDiscoveryDevice {
     required this.androidVersion,
     required this.modelName,
     required this.brandName,
+    required this.manufacturer,
+    required this.buvid,
+    required this.packageName,
+    required this.appKey,
+    required this.appSignature,
     this.ottVersion = 108900,
   });
 
@@ -19,6 +29,11 @@ class CastDiscoveryDevice {
   final int androidVersion;
   final String modelName;
   final String brandName;
+  final String manufacturer;
+  final String buvid;
+  final String packageName;
+  final String appKey;
+  final String appSignature;
   final int ottVersion;
 }
 
@@ -32,11 +47,12 @@ class CastDiscoveryInterface {
   final int prefixLength;
 }
 
-/// Discovery schemas only; control and event requests never report success.
+/// Owns discovery and the shared HTTP/NVA receiver for one local identity.
 class CastDiscoveryServer {
   CastDiscoveryServer({
     required this.device,
     required List<CastDiscoveryInterface> interfaces,
+    required this.createPlayer,
     this.onError,
     this.httpPort = 9958,
     this.ssdpPort = 1900,
@@ -103,13 +119,13 @@ class CastDiscoveryServer {
         'support4K': false,
         'supportGlobalLink': false,
         'supportLiveDanmaku': false,
-        'supportVideoDanmaku': false,
+        'supportVideoDanmaku': true,
         'supportMultiSpeed': false,
         'supportMultiEpisode': false,
         'supportVideoList': false,
         'supportVideoCollection': false,
         'supportLive': false,
-        'enableHeartBeat': false,
+        'enableHeartBeat': true,
       }),
     );
     // Keep discovery replies small even when the name comes from user input.
@@ -124,30 +140,6 @@ class CastDiscoveryServer {
   static const _rootDevice = 'upnp:rootdevice';
   static const _maxAge = 1800;
   static const _maxPending = 64;
-  static const _serviceNames = [
-    'AVTransport',
-    'RenderingControl',
-    'ConnectionManager',
-  ];
-  static final _scpd = utf8.encode('''<?xml version="1.0" encoding="UTF-8"?>
-<scpd xmlns="urn:schemas-upnp-org:service-1-0">
-  <specVersion><major>1</major><minor>0</minor></specVersion>
-  <actionList/>
-  <serviceStateTable/>
-</scpd>
-''');
-  static final _invalidAction = utf8.encode(
-    '''<?xml version="1.0" encoding="UTF-8"?>
-<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-  <s:Body><s:Fault>
-    <faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring>
-    <detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0">
-      <errorCode>401</errorCode><errorDescription>Invalid Action</errorDescription>
-    </UPnPError></detail>
-  </s:Fault></s:Body>
-</s:Envelope>
-''',
-  );
   static final _multicast = InternetAddress('239.255.255.250');
   static final _broadcast = InternetAddress('255.255.255.255');
   static final _digits = RegExp(r'^[0-9]+$');
@@ -155,6 +147,7 @@ class CastDiscoveryServer {
 
   final CastDiscoveryDevice device;
   final List<CastDiscoveryInterface> interfaces;
+  final CastPlayer Function() createPlayer;
   final void Function(Object, StackTrace)? onError;
   final int httpPort;
   final int ssdpPort;
@@ -175,16 +168,6 @@ class CastDiscoveryServer {
   Future<void>? _stopping;
   Future<void>? _restart;
   bool _wantRunning = false;
-  late final Map<String, List<int>> _documents = {
-    '/bilibili/description.xml': _description,
-    for (final name in _serviceNames) _servicePath(name, 'scpd'): _scpd,
-  };
-  late final Set<String> _controlPaths = {
-    for (final name in _serviceNames) _servicePath(name, 'control'),
-  };
-  late final Set<String> _eventPaths = {
-    for (final name in _serviceNames) _servicePath(name, 'event'),
-  };
 
   int? get port => _session?.running == true ? _session!.http!.port : null;
   int? get ssdpBoundPort => port == null ? null : _session!.ssdp!.port;
@@ -197,7 +180,7 @@ class CastDiscoveryServer {
     _rootDevice,
     _uuid,
     _renderer,
-    for (final name in _serviceNames) 'urn:schemas-upnp-org:service:$name:1',
+    ...CastUpnpHandler.serviceTypes.values,
   ];
   static const _server = 'Linux/3.0.0, UPnP/1.0, Platinum/1.0.5.13';
 
@@ -232,17 +215,32 @@ class CastDiscoveryServer {
 
   Future<void> _start(_DiscoverySession session) async {
     try {
+      session.player = createPlayer();
+      session.upnp = CastUpnpHandler(
+        player: session.player!,
+        uuid: device.uuid,
+        friendlyName: device.friendlyName,
+        modelName: device.modelName,
+        brandName: device.brandName,
+        manufacturer: device.manufacturer,
+        ottVersion: device.ottVersion,
+        buvid: device.buvid,
+        packageName: device.packageName,
+        appKey: device.appKey,
+        appSignature: device.appSignature,
+        port: () => session.http!.port,
+        onAsyncError: (error, _) => _reportPlaybackFailure(session, error),
+      );
       session.http = await _bindHttp(session);
       _checkStarting(session);
-      session.http!.serverHeader = _server;
-      session.http!.idleTimeout = const Duration(seconds: 10);
       session.subscriptions.add(
-        session.http!.listen(
-          (request) => unawaited(_serve(request)),
-          onError: (Object error, StackTrace stack) =>
-              _fatal(session, error, stack),
-          onDone: () => _listenerClosed(session),
-        ),
+        session.player!.events.listen((event) {
+          if (session.cancelled) return;
+          session.http?.broadcast(
+            {'Command': event.command},
+            utf8.encode(jsonEncode(event.body)),
+          );
+        }),
       );
       session.ssdp = await _bindUdp(session, ssdpPort, shared: true);
       _checkStarting(session);
@@ -336,9 +334,18 @@ class CastDiscoveryServer {
     }
   }
 
-  Future<HttpServer> _bindHttp(_DiscoverySession session) async {
+  Future<CastTcpServer> _bindHttp(_DiscoverySession session) async {
+    Future<CastTcpServer> bind(int port) => CastTcpServer.bind(
+      InternetAddress.anyIPv4,
+      port,
+      uuid: device.uuid,
+      onHttp: (request) => _serve(session, request),
+      onNvaRequest: (request) => _serveNva(session, request),
+      onError: (error, stack) => _fatal(session, error, stack),
+      onDone: () => _listenerClosed(session),
+    );
     try {
-      return await HttpServer.bind(InternetAddress.anyIPv4, httpPort);
+      return await bind(httpPort);
     } on SocketException catch (error) {
       if (httpPort == 0 || !_addressInUse(error)) rethrow;
     }
@@ -346,8 +353,7 @@ class CastDiscoveryServer {
     for (var attempt = 0; ; attempt++) {
       _checkStarting(session);
       try {
-        return await HttpServer.bind(
-          InternetAddress.anyIPv4,
+        return await bind(
           16384 + _random.nextInt(16384),
         );
       } on SocketException catch (error) {
@@ -426,8 +432,9 @@ class CastDiscoveryServer {
       }
       await Future.wait<void>([
         for (final subscription in session.subscriptions) subscription.cancel(),
-        if (session.http != null)
-          session.http!.close(force: true).then<void>((_) {}),
+        if (session.http != null) session.http!.close(),
+        if (session.upnp != null) session.upnp!.close(),
+        if (session.player != null) session.player!.dispose(),
       ]);
     }
     if (notificationError != null) {
@@ -682,55 +689,104 @@ class CastDiscoveryServer {
     64, 112, 10064, // EHOSTDOWN
   }.contains(error.osError?.errorCode);
 
-  Future<void> _serve(HttpRequest request) async {
-    final response = request.response;
-    final path = request.uri.path;
-    try {
-      final document = _documents[path];
-      if (document != null) {
-        if (request.method != 'GET' && request.method != 'HEAD') {
-          response.statusCode = HttpStatus.methodNotAllowed;
-          response.headers.set(HttpHeaders.allowHeader, 'GET, HEAD');
-          response.contentLength = 0;
-        } else {
-          response.headers.contentType = ContentType(
-            'text',
-            'xml',
-            charset: 'utf-8',
-          );
-          response.contentLength = document.length;
-          if (request.method == 'GET') response.add(document);
-        }
-      } else if (_controlPaths.contains(path)) {
-        if (request.method == 'POST') {
-          response.statusCode = HttpStatus.internalServerError;
-          response.headers.contentType = ContentType(
-            'text',
-            'xml',
-            charset: 'utf-8',
-          );
-          response.headers.set('EXT', '');
-          response
-            ..contentLength = _invalidAction.length
-            ..add(_invalidAction);
-        } else {
-          response.statusCode = HttpStatus.methodNotAllowed;
-          response.headers.set(HttpHeaders.allowHeader, 'POST');
-          response.contentLength = 0;
-        }
-      } else if (_eventPaths.contains(path)) {
-        response
-          ..statusCode = HttpStatus.notImplemented
-          ..contentLength = 0;
-      } else {
-        response
-          ..statusCode = HttpStatus.notFound
-          ..contentLength = 0;
-      }
-      await response.close();
-    } on IOException {
-      // A client disconnect does not invalidate any discovery listener.
+  Future<CastHttpResponse> _serve(
+    _DiscoverySession session,
+    CastHttpRequest request,
+  ) async {
+    if (session.cancelled) {
+      return const CastHttpResponse(statusCode: HttpStatus.serviceUnavailable);
     }
+    final path = request.uri.path;
+    final document = path == '/bilibili/description.xml'
+        ? _description
+        : session.upnp!.documents[path];
+    if (document != null) {
+      if (request.method != 'GET' && request.method != 'HEAD') {
+        return const CastHttpResponse(
+          statusCode: HttpStatus.methodNotAllowed,
+          headers: {'Allow': 'GET, HEAD'},
+        );
+      }
+      return CastHttpResponse(
+        headers: const {'Content-Type': 'text/xml; charset=utf-8'},
+        body: document,
+      );
+    }
+    return await session.upnp!.handle(request) ??
+        const CastHttpResponse(statusCode: HttpStatus.notFound);
+  }
+
+  Future<NvaResponse> _serveNva(
+    _DiscoverySession session,
+    NvaMessage request,
+  ) async {
+    if (session.cancelled) return const NvaResponse();
+    final command = request.attributes['Command'];
+    if (command == null) return const NvaResponse();
+    try {
+      final decoded = request.body.isEmpty
+          ? <String, dynamic>{}
+          : jsonDecode(utf8.decode(request.body));
+      if (decoded is! Map<String, dynamic>) return const NvaResponse();
+      if (command == 'ConnectACK') {
+        return NvaResponse(
+          attributes: const {'Command': 'ConnectACK'},
+          body: utf8.encode(
+            jsonEncode({
+              ...decoded,
+              'tvTimestamp': DateTime.now().millisecondsSinceEpoch,
+              'version': '1.0.0',
+            }),
+          ),
+        );
+      }
+      if (command == 'Play' || command == 'PlayUrl' || command == 'SwitchQn') {
+        // Official commands acknowledge launching work, not media resolution.
+        // Waiting for upstream/native loading exceeds NVA's 3-second deadline.
+        unawaited(_launchPlayback(session, command, decoded));
+        return const NvaResponse();
+      }
+      final result = await session.player!.handle(command, decoded);
+      return NvaResponse(
+        body: result == null ? null : utf8.encode(jsonEncode(result)),
+      );
+    } on CastPlaybackCancelled {
+      return const NvaResponse();
+    } on UnsupportedError {
+      // Official unhandled commands receive an empty same-sequence response.
+      return const NvaResponse();
+    } on FormatException {
+      return const NvaResponse();
+    } catch (error) {
+      _reportPlaybackFailure(session, error);
+      return const NvaResponse();
+    }
+  }
+
+  Future<void> _launchPlayback(
+    _DiscoverySession session,
+    String command,
+    Map<String, dynamic> body,
+  ) async {
+    try {
+      await session.player!.handle(command, body);
+    } on CastPlaybackCancelled {
+      // A newer command or receiver shutdown owns playback now.
+    } catch (error) {
+      _reportPlaybackFailure(session, error);
+    }
+  }
+
+  void _reportPlaybackFailure(_DiscoverySession session, Object error) {
+    if (session.cancelled) return;
+    session.http?.broadcast(
+      const {'Command': 'Error'},
+      utf8.encode(
+        jsonEncode({
+          'errorCode': error is CastPlaybackFailure ? error.code : -1,
+        }),
+      ),
+    );
   }
 
   String _servicePath(String name, String resource) =>
@@ -738,8 +794,8 @@ class CastDiscoveryServer {
 
   String _serviceXml(String name) =>
       '''      <service>
-        <serviceType>urn:schemas-upnp-org:service:$name:1</serviceType>
-        <serviceId>urn:upnp-org:serviceId:$name</serviceId>
+        <serviceType>${CastUpnpHandler.serviceTypes[name]}</serviceType>
+        <serviceId>${CastUpnpHandler.serviceId(name)}</serviceId>
         <SCPDURL>${_servicePath(name, 'scpd')}</SCPDURL>
         <controlURL>${_servicePath(name, 'control')}</controlURL>
         <eventSubURL>${_servicePath(name, 'event')}</eventSubURL>
@@ -751,35 +807,28 @@ class CastDiscoveryServer {
   <specVersion><major>1</major><minor>0</minor></specVersion>
   <device>
     <deviceType>$_renderer</deviceType>
-    <friendlyName>${_xml(device.friendlyName)}</friendlyName>
+    <friendlyName>${castXmlEscape(device.friendlyName)}</friendlyName>
     <manufacturer>Bilibili Inc.</manufacturer>
     <manufacturerURL>https://bilibili.com/</manufacturerURL>
     <modelDescription>云视听小电视</modelDescription>
-    <modelName>${_xml(device.modelName)}</modelName>
+    <modelName>${castXmlEscape(device.modelName)}</modelName>
     <modelNumber>1024</modelNumber>
     <modelURL>https://app.bilibili.com/</modelURL>
     <serialNumber>1024</serialNumber>
     <UDN>$_uuid</UDN>
-    <X_brandName>${_xml(device.brandName)}</X_brandName>
+    <X_brandName>${castXmlEscape(device.brandName)}</X_brandName>
     <hostVersion>${device.androidVersion}</hostVersion>
     <ottVersion>${device.ottVersion}</ottVersion>
     <channelName>master</channelName>
-    <capability>0</capability>
+    <capability>8</capability>
     <dlna:X_DLNADOC>DMR-1.50</dlna:X_DLNADOC>
     <dlna:X_DLNACAP>playcontainer-1-0</dlna:X_DLNACAP>
     <serviceList>
-${_serviceNames.map(_serviceXml).join('\n')}
+${CastUpnpHandler.serviceTypes.keys.map(_serviceXml).join('\n')}
     </serviceList>
   </device>
 </root>
 ''';
-
-  static String _xml(String value) => value
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&apos;');
 
   static int _ipv4(InternetAddress address) {
     final bytes = address.rawAddress;
@@ -795,7 +844,9 @@ ${_serviceNames.map(_serviceXml).join('\n')}
 class _DiscoverySession {
   static int _nextBootId = DateTime.now().millisecondsSinceEpoch ~/ 1000;
   final int bootId = _nextBootId++ & 0x7fffffff;
-  HttpServer? http;
+  CastTcpServer? http;
+  CastPlayer? player;
+  CastUpnpHandler? upnp;
   RawDatagramSocket? ssdp;
   RawDatagramSocket? broadcast;
   RawDatagramSocket? blink;

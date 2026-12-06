@@ -8,20 +8,25 @@ import 'dart:typed_data';
 import 'package:PiliPlus/services/cast/cast_discovery_server.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'cast_test_player.dart';
+
 const _uuid = 'bf005401-1234-4567-89ab-0123456789ab';
 const _renderer = 'urn:schemas-upnp-org:device:MediaRenderer:1';
 const _name = '客厅 <TV> & "朋友" \'📺';
 const _model = 'TV <Model> "测试"';
 const _brand = 'Test & Brand';
 const _wireServer = 'Linux/3.0.0, UPnP/1.0, Platinum/1.0.5.13';
-const _serviceNames = ['AVTransport', 'RenderingControl', 'ConnectionManager'];
+const _services = {
+  'AVTransport': 'urn:schemas-upnp-org:service:AVTransport:1',
+  'RenderingControl': 'urn:schemas-upnp-org:service:RenderingControl:1',
+  'ConnectionManager': 'urn:schemas-upnp-org:service:ConnectionManager:1',
+  'NirvanaControl': 'urn:app-bilibili-com:service:NirvanaControl:3',
+};
 final _targetUsns = {
   'upnp:rootdevice': 'uuid:$_uuid::upnp:rootdevice',
   'uuid:$_uuid': 'uuid:$_uuid',
   _renderer: 'uuid:$_uuid::$_renderer',
-  for (final name in _serviceNames)
-    'urn:schemas-upnp-org:service:$name:1':
-        'uuid:$_uuid::urn:schemas-upnp-org:service:$name:1',
+  for (final type in _services.values) type: 'uuid:$_uuid::$type',
 };
 final _loopback = InternetAddress.loopbackIPv4;
 
@@ -37,12 +42,18 @@ CastDiscoveryServer _server({
   device: const CastDiscoveryDevice(
     uuid: _uuid,
     friendlyName: _name,
+    manufacturer: 'Test Manufacturer',
+    buvid: 'test-buvid',
+    packageName: 'com.example.receiver.test',
+    appKey: 'receiver-test-app-key',
+    appSignature: '0123456789abcdef0123456789abcdef',
     androidVersion: 13,
     modelName: _model,
     brandName: _brand,
     ottVersion: 108900,
   ),
   interfaces: [CastDiscoveryInterface(address: _loopback, prefixLength: 8)],
+  createPlayer: TestCastPlayer.new,
   httpPort: httpPort,
   ssdpPort: 0,
   ssdpBroadcastPort: 0,
@@ -156,15 +167,10 @@ void main() {
       expect(xml, contains('<hostVersion>13</hostVersion>'));
       expect(xml, contains('<ottVersion>108900</ottVersion>'));
       expect(xml, contains('<channelName>master</channelName>'));
-      expect(xml, contains('<capability>0</capability>'));
+      expect(xml, contains('<capability>8</capability>'));
       expect(xml, contains('<serviceList>'));
-      for (final name in _serviceNames) {
-        expect(
-          xml,
-          contains(
-            '<serviceType>urn:schemas-upnp-org:service:$name:1</serviceType>',
-          ),
-        );
+      for (final type in _services.values) {
+        expect(xml, contains('<serviceType>$type</serviceType>'));
       }
       expect(bytes.length, greaterThan(xml.length));
     },
@@ -293,16 +299,16 @@ void main() {
           'support4K',
           'supportGlobalLink',
           'supportLiveDanmaku',
-          'supportVideoDanmaku',
           'supportMultiSpeed',
           'supportMultiEpisode',
           'supportVideoList',
           'supportVideoCollection',
           'supportLive',
-          'enableHeartBeat',
         ]) {
           expect(info[capability], isFalse, reason: capability);
         }
+        expect(info['supportVideoDanmaku'], isTrue);
+        expect(info['enableHeartBeat'], isTrue);
       }
       for (final data in <List<int>>[
         [],
@@ -354,7 +360,7 @@ void main() {
   );
 
   test(
-    'HTTP HEAD has GET length and no playback endpoint is accepted',
+    'HTTP HEAD preserves GET length and unregistered paths return 404',
     () async {
       final server = _server();
       addTearDown(server.stop);
@@ -384,7 +390,7 @@ void main() {
   );
 
   test(
-    'advertised service URLs resolve, describe no actions, and reject controls',
+    'advertised service URLs expose working controls and query responses',
     () async {
       final server = _server();
       addTearDown(server.stop);
@@ -407,7 +413,12 @@ void main() {
         final type = value('serviceType');
         final name = type.split(':')[3];
         found.add(name);
-        expect(value('serviceId'), 'urn:upnp-org:serviceId:$name');
+        expect(
+          value('serviceId'),
+          name == 'NirvanaControl'
+              ? 'urn:app-bilibili-com:serviceId:NirvanaControl'
+              : 'urn:upnp-org:serviceId:$name',
+        );
         expect(value('SCPDURL'), '/$name/$_uuid/scpd.xml');
         expect(value('controlURL'), '/$name/$_uuid/control.xml');
         expect(value('eventSubURL'), '/$name/$_uuid/event.xml');
@@ -417,16 +428,24 @@ void main() {
         expect(schema.contentLength, schemaBytes.length);
         final scpd = utf8.decode(schemaBytes);
         expect(scpd, contains('xmlns="urn:schemas-upnp-org:service-1-0"'));
-        expect(scpd, contains('<actionList/>'));
-        expect(scpd, contains('<serviceStateTable/>'));
+        expect(scpd, contains('<actionList>'));
+        expect(scpd, contains('<serviceStateTable>'));
         final (head, headBytes) = await _http(client, scpdUri, method: 'HEAD');
         expect(head.contentLength, schemaBytes.length);
         expect(headBytes, isEmpty);
 
         final action = switch (name) {
-          'AVTransport' => 'Play',
-          'RenderingControl' => 'SetVolume',
+          'AVTransport' => 'GetTransportInfo',
+          'RenderingControl' => 'GetVolume',
+          'NirvanaControl' => 'GetAppInfo',
           _ => 'GetProtocolInfo',
+        };
+        expect(scpd, contains('<name>$action</name>'));
+        final arguments = switch (name) {
+          'AVTransport' => '<InstanceID>0</InstanceID>',
+          'RenderingControl' =>
+            '<InstanceID>0</InstanceID><Channel>Master</Channel>',
+          _ => '',
         };
         final request = await client.postUrl(
           location.resolve(value('controlURL')),
@@ -439,26 +458,22 @@ void main() {
         request.headers.set('SOAPACTION', '"$type#$action"');
         request.write(
           '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
-          '<s:Body><u:$action xmlns:u="$type"/></s:Body></s:Envelope>',
+          '<s:Body><u:$action xmlns:u="$type">$arguments</u:$action></s:Body></s:Envelope>',
         );
         final response = await request.close();
-        final fault = await utf8.decoder.bind(response).join();
-        expect(response.statusCode, HttpStatus.internalServerError);
-        expect(fault, contains('<errorCode>401</errorCode>'));
-        expect(
-          fault,
-          contains('<errorDescription>Invalid Action</errorDescription>'),
-        );
-        expect(fault, isNot(contains('${action}Response')));
+        final body = await utf8.decoder.bind(response).join();
+        expect(response.statusCode, HttpStatus.ok);
+        expect(body, contains('${action}Response'));
+        expect(body, isNot(contains('<s:Fault>')));
         final (event, _) = await _http(
           client,
           location.resolve(value('eventSubURL')),
           method: 'SUBSCRIBE',
         );
-        expect(event.statusCode, HttpStatus.notImplemented);
+        expect(event.statusCode, HttpStatus.preconditionFailed);
         expect(event.headers.value('SID'), isNull);
       }
-      expect(found, _serviceNames.toSet());
+      expect(found, _services.keys.toSet());
     },
   );
 

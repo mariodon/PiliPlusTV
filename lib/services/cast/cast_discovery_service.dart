@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:PiliPlus/common/constants.dart';
+import 'package:PiliPlus/services/cast/app_cast_player.dart';
 import 'package:PiliPlus/services/cast/cast_discovery_server.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -16,7 +18,7 @@ typedef CastDiscoveryServerFactory = CastDiscoveryServer Function(
   void Function(Object, StackTrace) onError,
 );
 
-/// Owns discovery only while the TV application is visible and enabled.
+/// Owns the cast receiver while the TV application is visible and enabled.
 class CastDiscoveryService with WidgetsBindingObserver {
   CastDiscoveryService({
     required this._isEnabled,
@@ -49,6 +51,11 @@ class CastDiscoveryService with WidgetsBindingObserver {
         androidVersion: info['androidVersion'] as int,
         modelName: info['modelName'] as String,
         brandName: info['brandName'] as String,
+        manufacturer: info['manufacturer'] as String,
+        packageName: 'com.xiaodianshi.tv.yst',
+        appSignature: info['appSignature'] as String,
+        appKey: Constants.appKey,
+        buvid: Pref.buvid,
         // Discovery compatibility profile: the inspected YST 1.8.9 client.
         ottVersion: 108900,
       );
@@ -67,6 +74,7 @@ class CastDiscoveryService with WidgetsBindingObserver {
     device: device,
     interfaces: interfaces,
     onError: onError,
+    createPlayer: AppCastPlayer.new,
   );
 
   final bool Function() _isEnabled;
@@ -214,7 +222,7 @@ class CastDiscoveryService with WidgetsBindingObserver {
     if (_server != null && listEquals(keys, _networkKeys)) return;
 
     await _stopServer();
-    status.value = '正在启动设备发现…';
+    status.value = '正在启动投屏接收…';
     _device ??= await _loadDevice();
     if (!_wanted) return;
     await _channel.invokeMethod<void>('acquireMulticastLock');
@@ -235,7 +243,7 @@ class CastDiscoveryService with WidgetsBindingObserver {
         '${_device!.friendlyName}\n'
         'UUID：${_device!.uuid}\n'
         '${interfaces.map((interface) => '${interface.address.address}:${server.port}').join('\n')}\n'
-        'SSDP / Blink 已开启';
+        'SSDP / Blink / NVA 已开启';
   }
 
   void _onError(Object error, StackTrace stackTrace) {
@@ -255,7 +263,7 @@ class CastDiscoveryService with WidgetsBindingObserver {
     } catch (cleanupError) {
       debugPrint('Cast discovery cleanup failed: $cleanupError');
     }
-    if (!_closed) status.value = '设备发现失败：$error';
+    if (!_closed) status.value = '投屏服务启动失败：$error';
   }
 
   Future<void> _stopServer() async {

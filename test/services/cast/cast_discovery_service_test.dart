@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'cast_test_player.dart';
+
 const _channel = MethodChannel('com.example.piliplus/cast_discovery');
 const _events = MethodChannel('com.example.piliplus/cast_discovery/network');
 const _device = CastDiscoveryDevice(
@@ -16,6 +18,11 @@ const _device = CastDiscoveryDevice(
   androidVersion: 28,
   modelName: 'N1',
   brandName: 'Phicomm',
+  manufacturer: 'Phicomm',
+  buvid: 'test-buvid',
+  packageName: 'com.example.receiver.test',
+  appKey: 'receiver-test-app-key',
+  appSignature: '0123456789abcdef0123456789abcdef',
   ottVersion: 108900,
 );
 const _loopback = [
@@ -124,6 +131,11 @@ void main() {
           androidVersion: _device.androidVersion,
           modelName: _device.modelName,
           brandName: _device.brandName,
+          manufacturer: _device.manufacturer,
+          buvid: _device.buvid,
+          packageName: _device.packageName,
+          appKey: _device.appKey,
+          appSignature: _device.appSignature,
         );
       },
       createServer: (device, interfaces, onError) {
@@ -131,6 +143,7 @@ void main() {
           device: device,
           interfaces: interfaces,
           onError: onError,
+          createPlayer: TestCastPlayer.new,
           httpPort: 0,
           ssdpPort: 0,
           ssdpBroadcastPort: 0,
@@ -393,7 +406,7 @@ void main() {
       occupied.close();
       final recovered = _statusWhere(
         service,
-        (value) => value.contains('SSDP / Blink 已开启'),
+        (value) => value.contains('SSDP / Blink / NVA 已开启'),
       );
       binding.channelBuffers.push(
         _events.name,
