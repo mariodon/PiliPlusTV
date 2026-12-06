@@ -68,7 +68,7 @@ class _SettingPageState extends State<SettingPage> {
     ),
     _SettingsModel(
       type: .castSetting,
-      subtitle: '允许手机发现、设备信息与投屏状态',
+      subtitle: '允许手机投屏、接收状态与设备标识',
       icon: Icon(Icons.cast),
     ),
     _SettingsModel(

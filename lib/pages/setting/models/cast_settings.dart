@@ -13,8 +13,8 @@ import 'package:material_ui/material_ui.dart';
 List<SettingsModel> get castSettings => [
   if (Platform.isAndroid && Pref.tvMode) ...[
     SwitchModel(
-      title: '允许手机发现',
-      subtitle: '应用在前台时允许同一局域网的手机发现设备',
+      title: '允许手机投屏',
+      subtitle: '应用在前台时接收同一局域网手机的投屏',
       leading: const Icon(Icons.cast),
       setKey: SettingBoxKey.castDiscoveryEnabled,
       defaultVal: true,
@@ -23,7 +23,7 @@ List<SettingsModel> get castSettings => [
       ),
     ),
     NormalModel(
-      title: '手机发现状态',
+      title: '投屏接收状态',
       subtitle: '查看设备名称、局域网地址或启动失败原因',
       leading: const Icon(Icons.info_outline),
       onTap: (context, _) => showDialog<void>(
@@ -44,7 +44,7 @@ List<SettingsModel> get castSettings => [
         if (!await showConfirmDialog(
           context: context,
           title: const Text('重置投屏设备标识？'),
-          content: const Text('重新生成设备标识，手机端需重新搜索设备。'),
+          content: const Text('会断开当前投屏并重新生成设备标识，手机端需重新搜索设备。'),
         )) {
           return;
         }

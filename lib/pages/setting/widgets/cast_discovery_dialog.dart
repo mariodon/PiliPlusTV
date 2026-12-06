@@ -13,7 +13,7 @@ class CastDiscoveryDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('手机发现状态'),
+    title: const Text('投屏接收状态'),
     content: SizedBox(
       width: 480,
       child: SingleChildScrollView(
