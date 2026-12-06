@@ -463,15 +463,16 @@ class CastUpnpHandler {
   String _identity(Map<String, dynamic> info) =>
       jsonEncode([info['url'], info['playItem'], info['title']]);
 
+  // Official UPnP exposes completed media as absent, even if replay is retained.
   bool _hasMedia(Map<String, dynamic> info) =>
-      ![0, 9, 10].contains(info['playState']) &&
+      _state(info) != 'NO_MEDIA_PRESENT' &&
       (_uri.isNotEmpty || info['playItem'] is Map);
 
   String _state(Map<String, dynamic> info) => switch (info['playState']) {
     4 => 'PLAYING',
     5 => 'PAUSED_PLAYBACK',
     2 || 3 => 'TRANSITIONING',
-    6 || 7 || 8 => 'STOPPED',
+    7 || 8 => 'STOPPED',
     _ => 'NO_MEDIA_PRESENT',
   };
 
@@ -487,14 +488,14 @@ class CastUpnpHandler {
         4 => 'Pause,Stop,Seek',
         5 => 'Play,Stop,Seek',
         2 || 3 => 'Stop',
-        6 || 7 => _hasMedia(info) ? 'Play,Stop,Seek' : '',
+        7 => _hasMedia(info) ? 'Play,Stop,Seek' : '',
         _ => '',
       };
 
   Map<String, Object> _query(String action, Map<String, dynamic> info) {
     final present = _hasMedia(info);
-    final duration = _timestamp(info['duration']);
-    final position = _timestamp(info['position']);
+    final duration = _timestamp(present ? info['duration'] : 0);
+    final position = _timestamp(present ? info['position'] : 0);
     return switch (action) {
       'GetTransportInfo' => {
         'CurrentTransportState': _state(info),
@@ -680,18 +681,20 @@ class CastUpnpHandler {
             '<Volume channel="Master" val="${(value!['volume'] as num).round()}"/>';
       } else {
         final info = await _info();
+        final present = _hasMedia(info);
+        final duration = _timestamp(present ? info['duration'] : 0);
         final values = <String, Object>{
           'TransportState': _state(info),
           'TransportStatus': info['playState'] == 8 ? 'ERROR_OCCURRED' : 'OK',
           'TransportPlaySpeed': _speed(info),
-          'NumberOfTracks': _hasMedia(info) ? 1 : 0,
-          'CurrentTrack': _hasMedia(info) ? 1 : 0,
-          'CurrentTrackDuration': _timestamp(info['duration']),
-          'CurrentMediaDuration': _timestamp(info['duration']),
-          'AVTransportURI': _hasMedia(info) ? _uri : '',
-          'AVTransportURIMetaData': _hasMedia(info) ? _metadata : '',
-          'CurrentTrackURI': _hasMedia(info) ? _uri : '',
-          'CurrentTrackMetaData': _hasMedia(info) ? _metadata : '',
+          'NumberOfTracks': present ? 1 : 0,
+          'CurrentTrack': present ? 1 : 0,
+          'CurrentTrackDuration': duration,
+          'CurrentMediaDuration': duration,
+          'AVTransportURI': present ? _uri : '',
+          'AVTransportURIMetaData': present ? _metadata : '',
+          'CurrentTrackURI': present ? _uri : '',
+          'CurrentTrackMetaData': present ? _metadata : '',
           'CurrentTransportActions': _transportActions(info),
         };
         variables = values.entries

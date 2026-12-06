@@ -213,6 +213,86 @@ void main() {
     expect(player.info['url'], 'https://media.invalid/video.mp4');
   });
 
+  test('completed playback reports NO_MEDIA_PRESENT and retains replay metadata', () async {
+    const uri = 'https://media.invalid/retained.mp4';
+    const metadata = '<DIDL-Lite><item><title>Retained</title></item></DIDL-Lite>';
+    await _action(handler, 'SetAVTransportURI', {
+      'InstanceID': '0',
+      'CurrentURI': uri,
+      'CurrentURIMetaData': metadata,
+    });
+
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final notifications = StreamController<String>();
+    server.listen((request) async {
+      notifications.add(await utf8.decoder.bind(request).join());
+      await request.response.close();
+    });
+    addTearDown(() async {
+      await server.close(force: true);
+      await notifications.close();
+    });
+    final iterator = StreamIterator(notifications.stream);
+    addTearDown(iterator.cancel);
+
+    final sub = await handler.handle(
+      _request(
+        'SUBSCRIBE',
+        'AVTransport',
+        'event',
+        headers: {
+          'nt': 'upnp:event',
+          'callback': '<http://127.0.0.1:${server.port}/events>',
+        },
+      ),
+    );
+    expect(sub!.statusCode, 200);
+    expect(await iterator.moveNext().timeout(const Duration(seconds: 2)), isTrue);
+
+    player.info['playState'] = 6;
+    player.controller.add(const CastPlayerEvent('OnPlayState', {'playState': 6}));
+    expect(await iterator.moveNext().timeout(const Duration(seconds: 2)), isTrue);
+    final change = parseCastXml(iterator.current).descendants('LastChange').single.text;
+    expect(change, contains('<TransportState val="NO_MEDIA_PRESENT"/>'));
+    expect(change, contains('<NumberOfTracks val="0"/>'));
+    expect(change, contains('<CurrentMediaDuration val="00:00:00"/>'));
+    expect(change, contains('<AVTransportURI val=""/>'));
+    expect(change, contains('<CurrentTransportActions val=""/>'));
+
+    final transport = await _action(handler, 'GetTransportInfo', {'InstanceID': '0'});
+    expect(_value(transport, 'CurrentTransportState'), 'NO_MEDIA_PRESENT');
+    expect(_value(transport, 'CurrentTransportStatus'), 'OK');
+
+    final media = await _action(handler, 'GetMediaInfo', {'InstanceID': '0'});
+    expect(_value(media, 'NrTracks'), '0');
+    expect(_value(media, 'PlayMedium'), 'NONE');
+    expect(_value(media, 'CurrentURI'), isEmpty);
+    expect(_value(media, 'CurrentURIMetaData'), isEmpty);
+    expect(_value(media, 'MediaDuration'), '00:00:00');
+
+    final pos = await _action(handler, 'GetPositionInfo', {'InstanceID': '0'});
+    expect(_value(pos, 'Track'), '0');
+    expect(_value(pos, 'RelTime'), '00:00:00');
+    expect(_value(pos, 'TrackDuration'), '00:00:00');
+
+    final actions = await _action(handler, 'GetCurrentTransportActions', {'InstanceID': '0'});
+    expect(_value(actions, 'Actions'), isEmpty);
+    final connections = await _action(handler, 'GetCurrentConnectionIDs', {}, service: 'ConnectionManager');
+    expect(_value(connections, 'ConnectionIDs'), isEmpty);
+
+    player.info['playState'] = 8;
+    final failed = await _action(handler, 'GetTransportInfo', {'InstanceID': '0'});
+    expect(_value(failed, 'CurrentTransportState'), 'STOPPED');
+    expect(_value(failed, 'CurrentTransportStatus'), 'ERROR_OCCURRED');
+
+    // Replaying recovers the retained URI and DIDL metadata.
+    await _action(handler, 'Play', {'InstanceID': '0', 'Speed': '1'});
+    final replay = await _action(handler, 'GetMediaInfo', {'InstanceID': '0'});
+    expect(_value(replay, 'NrTracks'), '1');
+    expect(_value(replay, 'CurrentURI'), uri);
+    expect(_value(replay, 'CurrentURIMetaData'), metadata);
+  });
+
   test('SetAVTransportURI sends encrypted link_reply without awaiting playback', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final received = Completer<HttpRequest>();
