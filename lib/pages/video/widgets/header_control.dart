@@ -124,7 +124,7 @@ mixin TimeBatteryMixin<T extends StatefulWidget> on State<T> {
 
   late final _battery = Battery();
   late final RxnInt _batteryLevel = RxnInt();
-  late final _showBatteryLevel = Pref.showBatteryLevel;
+  late final _showBatteryLevel = !Pref.tvMode && Pref.showBatteryLevel;
   void getBatteryLevelIfNeeded() {
     if (!_showCurrTime || !_showBatteryLevel) return;
     EasyThrottle.throttle(
