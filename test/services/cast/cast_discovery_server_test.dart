@@ -167,7 +167,7 @@ void main() {
       expect(xml, contains('<hostVersion>13</hostVersion>'));
       expect(xml, contains('<ottVersion>108900</ottVersion>'));
       expect(xml, contains('<channelName>master</channelName>'));
-      expect(xml, contains('<capability>281</capability>'));
+      expect(xml, contains('<capability>285</capability>'));
       expect(xml, contains('<serviceList>'));
       for (final type in _services.values) {
         expect(xml, contains('<serviceType>$type</serviceType>'));
@@ -297,7 +297,6 @@ void main() {
         expect(info['channelName'], 'master');
         for (final capability in [
           'supportGlobalLink',
-          'supportLiveDanmaku',
           'supportMultiEpisode',
           'supportVideoList',
           'supportVideoCollection',
@@ -306,6 +305,7 @@ void main() {
         }
         for (final capability in [
           'support4K',
+          'supportLiveDanmaku',
           'supportVideoDanmaku',
           'supportMultiSpeed',
           'supportLive',

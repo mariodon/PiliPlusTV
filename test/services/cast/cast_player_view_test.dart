@@ -63,6 +63,8 @@ class _ViewController extends AppCastPlaybackController {
   @override
   int? get danmakuCid => live ? null : 456;
   @override
+  int? get danmakuRoomId => live ? 987 : null;
+  @override
   String get title => '投屏视频';
 
   @override
@@ -283,19 +285,29 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('live disables seek, boost, and video danmaku controls', (
-    tester,
-  ) async {
-    final controller = await open(tester, live: true);
-    await press(tester, LogicalKeyboardKey.arrowRight);
-    expect(controller.lastSeek, isNull);
-    expect(find.byType(TvSeekFeedback), findsNothing);
-    await press(tester, LogicalKeyboardKey.contextMenu);
-    expect(find.text('直播'), findsOneWidget);
-    expect(find.byType(ProgressBar), findsNothing);
-    expect(find.byTooltip('关闭弹幕'), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-  });
+  testWidgets(
+    'live exposes its danmaku switch while disabling seek and boost',
+    (
+      tester,
+    ) async {
+      final controller = await open(tester, live: true);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expect(controller.lastSeek, isNull);
+      expect(find.byType(TvSeekFeedback), findsNothing);
+      await press(tester, LogicalKeyboardKey.contextMenu);
+      expect(find.text('直播'), findsOneWidget);
+      expect(find.byType(ProgressBar), findsNothing);
+      expect(find.byTooltip('关闭弹幕'), findsOneWidget);
+      await tester.tap(find.byTooltip('关闭弹幕'));
+      await tester.pump();
+      expect(controller.danmaku, false);
+      expect(find.byTooltip('开启弹幕'), findsOneWidget);
+      await tester.tap(find.byTooltip('开启弹幕'));
+      await tester.pump();
+      expect(controller.danmaku, true);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   for (final live in [false, true]) {
     testWidgets(

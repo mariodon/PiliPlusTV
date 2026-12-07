@@ -178,6 +178,25 @@ void main() {
     expect(info.toString(), isNot(contains('phone-only')));
   });
 
+  test('live room IDs and danmaku preference handle native and legacy requests', () {
+    for (final (body, expected) in <(Map<String, dynamic>, int?)>[
+      ({'contentType': 3, 'roomId': 123, 'cid': 456}, 123),
+      ({'contentType': 3, 'cid': 456}, 456),
+      ({'roomId': 123}, 123),
+      ({'contentType': 0, 'cid': 456}, null),
+      ({'contentType': 3, 'roomId': 0}, null),
+    ]) {
+      expect(CastMediaRequest.play(body).liveRoomId, expected);
+    }
+    final legacy = CastMediaRequest.playUrl({
+      'url': 'https://media.example/live.flv?bili_room_id=987',
+    });
+    expect(legacy.liveRoomId, 987);
+    expect(legacy.danmakuPreference, isNull);
+    expect(CastMediaRequest.play({'io': true}).danmakuPreference, isTrue);
+    expect(CastMediaRequest.play({'io': false}).danmakuPreference, isFalse);
+  });
+
   test('PlayUrl extracts projection metadata while keeping signed URL intact', () async {
     final extension = Uri.encodeQueryComponent(
       jsonEncode({
@@ -227,6 +246,20 @@ void main() {
     expect((await player.handle('GetPlayInfo', {}))!['danmakuState'], {
       'open': true,
     });
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      events.where((event) => event.command == 'OnDanmakuSwitch').last.body,
+      {'open': true},
+    );
+    await player.handle('SwitchDanmaku', {'open': false});
+    await Future<void>.delayed(Duration.zero);
+    expect((await player.handle('GetPlayInfo', {}))!['danmakuState'], {
+      'open': false,
+    });
+    expect(
+      events.where((event) => event.command == 'OnDanmakuSwitch').last.body,
+      {'open': false},
+    );
 
     // When upstream falls back to another quality, SwitchQn still applies it
     // and reports actual curQn alongside requested userDesireQn.

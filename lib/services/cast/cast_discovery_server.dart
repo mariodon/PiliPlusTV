@@ -136,7 +136,7 @@ class CastDiscoveryServer {
   static const _capabilities = {
     'support4K': true,
     'supportGlobalLink': false,
-    'supportLiveDanmaku': false,
+    'supportLiveDanmaku': true,
     'supportVideoDanmaku': true,
     'supportMultiSpeed': true,
     'supportMultiEpisode': false,
@@ -153,6 +153,7 @@ class CastDiscoveryServer {
     }
     return mask;
   }
+
   static final _multicast = InternetAddress('239.255.255.250');
   static final _broadcast = InternetAddress('255.255.255.255');
   static final _digits = RegExp(r'^[0-9]+$');

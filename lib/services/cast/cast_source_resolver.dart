@@ -192,7 +192,7 @@ class AppCastSourceResolver implements CastSourceResolver {
       }
     }
     final cid = request.isLive
-        ? request.integer('roomId', request.integer('cid'))
+        ? request.liveRoomId ?? 0
         : request.integer('cid');
     final objectId = switch (type) {
       1 || 2 => request.integer('epId'),

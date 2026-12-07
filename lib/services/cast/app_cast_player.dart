@@ -110,6 +110,9 @@ class AppCastPlaybackController implements CastPlaybackController {
     return cid > 0 ? cid : null;
   }
 
+  int? get danmakuRoomId => _request?.liveRoomId;
+  bool get canShowDanmaku => danmakuCid != null || danmakuRoomId != null;
+
   bool get _systemVolume => Platform.isAndroid || Platform.isIOS;
 
   @override
@@ -357,10 +360,16 @@ class AppCastPlaybackController implements CastPlaybackController {
       final speed = identical(_request, request)
           ? snapshot.speed
           : request.speed;
+      final defaultDanmaku = request.isLive
+          ? Pref.enableShowLiveDanmaku
+          : Pref.enableShowDanmaku;
       _danmaku =
-          !request.isLive &&
-          request.integer('cid') > 0 &&
-          (identical(_request, request) ? _danmaku : request.danmakuEnabled);
+          (request.isLive
+              ? request.liveRoomId != null
+              : request.integer('cid') > 0) &&
+          (identical(_request, request)
+              ? _danmaku
+              : (request.danmakuPreference ?? defaultDanmaku));
       ++_danmakuRevision;
       if (!identical(_request, request) || source.title.isNotEmpty) {
         _sourceTitle = source.title;
@@ -503,8 +512,8 @@ class AppCastPlaybackController implements CastPlaybackController {
 
   @override
   Future<void> setDanmaku(bool open) => _enqueue(() async {
-    if (danmakuCid == null) {
-      throw UnsupportedError('This media has no video danmaku');
+    if (!canShowDanmaku) {
+      throw UnsupportedError('This media has no danmaku');
     }
     if (_danmaku == open) return;
     _danmaku = open;

@@ -90,9 +90,18 @@ class CastMediaRequest {
     if (raw < 0 && integer('roomId') > 0) return 3;
     return raw;
   }
+
   String? get accessKey => fields['accessKey'] as String?;
   bool get isLive => contentType == 3;
-  bool get danmakuEnabled => fields['isOpen'] == true;
+  int? get liveRoomId {
+    if (!isLive) return null;
+    final roomId = integer('roomId', integer('cid'));
+    return roomId > 0 ? roomId : null;
+  }
+
+  bool? get danmakuPreference =>
+      fields['isOpen'] is bool ? fields['isOpen'] as bool : null;
+  bool get danmakuEnabled => danmakuPreference ?? false;
   int get desiredQuality => integer('userDesireQn', -1);
   double get speed =>
       castNumber(fields['userDesireSpeed'] ?? 1, 'speed').toDouble();

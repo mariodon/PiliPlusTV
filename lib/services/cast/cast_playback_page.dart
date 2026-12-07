@@ -11,6 +11,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/tv_player_controls.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/tv_seek_feedback.dart';
 import 'package:PiliPlus/services/cast/app_cast_player.dart';
 import 'package:PiliPlus/services/cast/cast_danmaku_overlay.dart';
+import 'package:PiliPlus/services/cast/cast_live_danmaku_overlay.dart';
 import 'package:PiliPlus/services/cast/cast_player.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
@@ -355,7 +356,7 @@ class _CastPlaybackPageState extends State<CastPlaybackPage>
               ),
             const Spacer(),
             if (controller.canSwitchQuality) _qualityButton(),
-            if (controller.danmakuCid != null)
+            if (controller.canShowDanmaku)
               _button(
                 state.danmaku ? CustomIcons.dm_on : CustomIcons.dm_off,
                 state.danmaku ? '关闭弹幕' : '开启弹幕',
@@ -421,7 +422,14 @@ class _CastPlaybackPageState extends State<CastPlaybackPage>
                         fit: BoxFit.contain,
                         child: SimpleVideo(controller: video),
                       ),
-                      if (controller.danmakuCid case final cid?)
+                      if (controller.danmakuRoomId case final roomId?)
+                        CastLiveDanmakuOverlay(
+                          key: ValueKey(roomId),
+                          roomId: roomId,
+                          snapshot: state,
+                          buffering: controller.buffering,
+                        )
+                      else if (controller.danmakuCid case final cid?)
                         CastDanmakuOverlay(
                           key: ValueKey(cid),
                           cid: cid,
