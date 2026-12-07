@@ -188,6 +188,53 @@ void main() {
     expect(player.info['danmakuState'], {'open': false});
   });
 
+  test('AppendDanmaku decodes SOAP fields and reports invalid or failed requests', () async {
+    final args = {
+      'Content': '手机 <弹幕> & TV',
+      'Size': '25',
+      'Type': '5',
+      'Color': '1223629',
+      'DanmakuId': '987654321012345678',
+      'Action': '',
+    };
+    final response = await _action(
+      handler,
+      'AppendDanmaku',
+      args,
+      service: 'NirvanaControl',
+    );
+    expect(response.statusCode, 200);
+    expect(
+      parseCastXml(utf8.decode(response.body))
+          .descendants('AppendDanmakuResponse'),
+      hasLength(1),
+    );
+    expect(player.calls.single.$1, 'SendDanmaku');
+    expect(player.calls.single.$2, {
+      'content': '手机 <弹幕> & TV',
+      'size': 25,
+      'type': 5,
+      'color': 1223629,
+      'mRemoteDmId': '987654321012345678',
+      'action': '',
+    });
+    final malformed = await _action(
+      handler,
+      'AppendDanmaku',
+      {...args, 'Type': '1.5'},
+      service: 'NirvanaControl',
+    );
+    expect(_value(malformed, 'errorCode'), '402');
+    player.failing = 'SendDanmaku';
+    final failed = await _action(
+      handler,
+      'AppendDanmaku',
+      args,
+      service: 'NirvanaControl',
+    );
+    expect(_value(failed, 'errorCode'), '501');
+  });
+
   test('AVTransport handles queries, controls, and malformed DIDL fallback', () async {
     final pos = await _action(handler, 'GetPositionInfo', {'InstanceID': '0'});
     expect(_value(pos, 'RelTime'), '00:02:03');

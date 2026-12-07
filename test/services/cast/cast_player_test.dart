@@ -42,6 +42,7 @@ class _Controller implements CastPlaybackController {
   @override
   Stream<CastPlaybackSnapshot> get changes => bus.stream;
   final opened = <CastMediaRequest>[];
+  final receivedDanmaku = <CastRemoteDanmaku>[];
   Duration? openedPosition;
   Duration? sought;
   bool? openedPlaying;
@@ -110,6 +111,11 @@ class _Controller implements CastPlaybackController {
         danmaku: open,
       ),
     );
+  }
+
+  @override
+  Future<void> appendDanmaku(CastRemoteDanmaku danmaku) async {
+    receivedDanmaku.add(danmaku);
   }
 
   @override
@@ -231,6 +237,52 @@ void main() {
     final info = (await player.handle('GetPlayInfo', {}))!;
     expect(info['qn']['curQn'], 64);
     expect(info['qn']['userDesireQn'], 112);
+  });
+
+  test('phone danmaku preserves payload and rejects inactive or live media', () async {
+    final body = <String, dynamic>{
+      'content': '手机 <弹幕> & TV',
+      'size': 25,
+      'type': 5,
+      'color': 0x12abcd,
+      'mRemoteDmId': '987654321012345678',
+      'action': 'test-action',
+    };
+    await expectLater(
+      player.handle('SendDanmaku', body),
+      throwsA(isA<UnsupportedError>()),
+    );
+    await player.handle('Play', {'aid': 1, 'cid': 2, 'contentType': 0});
+    await player.handle('SendDanmaku', body);
+    final danmaku = controller.receivedDanmaku.single;
+    expect(danmaku.content, '手机 <弹幕> & TV');
+    expect(danmaku.size, 25);
+    expect(danmaku.type, 5);
+    expect(danmaku.color, 0x12abcd);
+    expect(danmaku.remoteId, '987654321012345678');
+    expect(danmaku.action, 'test-action');
+    await expectLater(
+      player.handle('SendDanmaku', {...body, 'type': 1.5}),
+      throwsA(isA<FormatException>()),
+    );
+    await expectLater(
+      player.handle('SendDanmaku', {...body, 'size': 0x80000000}),
+      throwsA(isA<FormatException>()),
+    );
+    await player.handle('SendDanmaku', {...body, 'color': -1});
+    final signedColor = controller.receivedDanmaku.last;
+    expect(signedColor.color, 0xffffffff);
+    await player.handle('Play', {'roomId': 2, 'cid': 2, 'contentType': 3});
+    await expectLater(
+      player.handle('SendDanmaku', body),
+      throwsA(isA<UnsupportedError>()),
+    );
+    await player.handle('Stop', {});
+    await expectLater(
+      player.handle('SendDanmaku', body),
+      throwsA(isA<UnsupportedError>()),
+    );
+    expect(controller.receivedDanmaku, [danmaku, signedColor]);
   });
 
   test('superseding Play, Stop, and dispose cancel pending resolution cleanly', () async {

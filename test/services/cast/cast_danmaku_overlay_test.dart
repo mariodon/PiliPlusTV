@@ -57,6 +57,7 @@ Future<void> _pump(
   bool enabled = true,
   bool playing = true,
   double speed = 1,
+  Stream<CastRemoteDanmaku>? remoteDanmaku,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -65,6 +66,7 @@ Future<void> _pump(
           cid: cid,
           seekRevision: revision,
           sourceFactory: sourceFactory,
+          remoteDanmaku: remoteDanmaku,
           snapshot: CastPlaybackSnapshot(
             position: Duration(milliseconds: position),
             playState: playing ? 4 : 5,
@@ -149,6 +151,81 @@ void main() {
     expect(_comments(tester), ['after toggle']);
     expect(_painter(tester).durationInMilliseconds, normalDuration / 2);
     expect(source.requests, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('phone comments display immediately once and do not replay after seek', (
+    tester,
+  ) async {
+    final source = _Source();
+    final remote = StreamController<CastRemoteDanmaku>.broadcast();
+    addTearDown(remote.close);
+    await _pump(tester, source.create, remoteDanmaku: remote.stream);
+    remote.add(const CastRemoteDanmaku(
+      content: '手机即时弹幕',
+      size: 25,
+      type: 1,
+      color: 0x12abcd,
+    ));
+    await _flush(tester);
+    expect(_comments(tester), ['手机即时弹幕']);
+    final item = _painter(tester).danmakuItems.expand((track) => track).single;
+    expect(item.content.selfSend, isTrue);
+    expect(item.content.color, const Color(0xff12abcd));
+    // A pending server segment must neither delay nor replay the local echo.
+    source.requests.single.$3.complete([]);
+    await _flush(tester);
+    expect(_comments(tester), ['手机即时弹幕']);
+    await _pump(
+      tester,
+      source.create,
+      revision: 1,
+      remoteDanmaku: remote.stream,
+    );
+    expect(_comments(tester), isEmpty);
+    await _pump(
+      tester,
+      source.create,
+      revision: 1,
+      enabled: false,
+      remoteDanmaku: remote.stream,
+    );
+    remote.add(const CastRemoteDanmaku(
+      content: 'hidden',
+      size: 25,
+      type: 1,
+      color: 0xffffff,
+    ));
+    await _flush(tester);
+    await _pump(
+      tester,
+      source.create,
+      revision: 1,
+      remoteDanmaku: remote.stream,
+    );
+    expect(_comments(tester), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('phone comments normalize signed colors and oversized sizes', (
+    tester,
+  ) async {
+    final source = _Source();
+    final remote = StreamController<CastRemoteDanmaku>.broadcast();
+    addTearDown(remote.close);
+    await _pump(tester, source.create, remoteDanmaku: remote.stream);
+    remote.add(
+      const CastRemoteDanmaku(
+        content: 'signed-red',
+        size: 9999999999,
+        type: 1,
+        color: -65536,
+      ),
+    );
+    await _flush(tester);
+    final item = _painter(tester).danmakuItems.expand((track) => track).single;
+    expect(item.content.text, 'signed-red');
+    expect(item.content.color, const Color(0xffff0000));
     await tester.pumpWidget(const SizedBox());
   });
 

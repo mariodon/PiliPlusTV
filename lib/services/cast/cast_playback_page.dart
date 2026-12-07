@@ -427,6 +427,7 @@ class _CastPlaybackPageState extends State<CastPlaybackPage>
                           cid: cid,
                           snapshot: state,
                           seekRevision: controller.danmakuRevision,
+                          remoteDanmaku: controller.remoteDanmaku,
                         ),
                     ],
                     if (state.playState == 2 ||

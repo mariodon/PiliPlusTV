@@ -191,6 +191,22 @@ class CastUpnpHandler {
           return {'VipInfo': vip};
         case 'GetPlayInfo':
           return {'Content': jsonEncode(_legacyPlayInfo(await _info()))};
+        case 'AppendDanmaku':
+          final size = int.tryParse(args['Size']!);
+          final type = int.tryParse(args['Type']!);
+          final color = int.tryParse(args['Color']!);
+          if (size == null || type == null || color == null) {
+            throw const _Fault(402, 'Invalid Args');
+          }
+          await _player.handle('SendDanmaku', {
+            'content': args['Content']!,
+            'size': size,
+            'type': type,
+            'color': color,
+            'mRemoteDmId': args['DanmakuId']!,
+            'action': args['Action']!,
+          });
+          return {};
         case 'SetDanmakuSwitch':
           final open = switch (args['DesiredSwitch']!.toLowerCase()) {
             '1' || 'true' || 'yes' => true,
@@ -892,6 +908,14 @@ const _actions = <String, Map<String, _Action>>{
     ),
     'SwitchQuality': _Action({'Qn': 'A_ARG_TYPE_UnlimitedInt'}),
     'SetDanmakuSwitch': _Action({'DesiredSwitch': 'DanmakuSwitch'}),
+    'AppendDanmaku': _Action({
+      'Content': 'A_ARG_TYPE_UnlimitedString',
+      'Size': 'A_ARG_TYPE_UnlimitedInt',
+      'Type': 'A_ARG_TYPE_UnlimitedInt',
+      'Color': 'A_ARG_TYPE_UnlimitedInt',
+      'DanmakuId': 'A_ARG_TYPE_UnlimitedString',
+      'Action': 'A_ARG_TYPE_UnlimitedString',
+    }),
   },
   _av: {
     'SetAVTransportURI': _Action({

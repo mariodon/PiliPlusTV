@@ -49,6 +49,7 @@ class AppCastPlaybackController implements CastPlaybackController {
   final Future<void> Function(int quality)? onSwitchQuality;
   final updates = ValueNotifier<int>(0);
   final _changes = StreamController<CastPlaybackSnapshot>.broadcast();
+  final _remoteDanmaku = StreamController<CastRemoteDanmaku>.broadcast();
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   Player? _player;
   VideoController? video;
@@ -88,7 +89,9 @@ class AppCastPlaybackController implements CastPlaybackController {
     }
     return _qualities.isNotEmpty ? '画质' : '';
   }
+
   int get danmakuRevision => _danmakuRevision;
+  Stream<CastRemoteDanmaku> get remoteDanmaku => _remoteDanmaku.stream;
   Duration get buffered => _player?.state.buffer ?? Duration.zero;
   bool get buffering => _player?.state.buffering ?? false;
   double get boostSpeed => Pref.enableAutoLongPressSpeed
@@ -423,6 +426,18 @@ class AppCastPlaybackController implements CastPlaybackController {
   });
 
   @override
+  Future<void> appendDanmaku(CastRemoteDanmaku danmaku) async {
+    if (_disposed ||
+        _stopped ||
+        _opening ||
+        danmakuCid == null ||
+        !_remoteDanmaku.hasListener) {
+      throw UnsupportedError('No active video danmaku');
+    }
+    _remoteDanmaku.add(danmaku);
+  }
+
+  @override
   Future<void> setConnection(bool connected, String name) async {
     connectionName = connected ? name : '';
     _notify();
@@ -452,6 +467,7 @@ class AppCastPlaybackController implements CastPlaybackController {
     _qualities = const [];
     await _wake(false);
     await _changes.close();
+    await _remoteDanmaku.close();
     updates.dispose();
   }
 }

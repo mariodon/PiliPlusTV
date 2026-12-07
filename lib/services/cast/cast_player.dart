@@ -175,6 +175,57 @@ class CastPlaybackSnapshot {
   final int? errorCode;
 }
 
+/// A phone-submitted comment to display locally, not a request to post again.
+class CastRemoteDanmaku {
+  const CastRemoteDanmaku({
+    required this.content,
+    required this.size,
+    required this.type,
+    required this.color,
+    this.remoteId = '',
+    this.action = '',
+  });
+
+  factory CastRemoteDanmaku.fromJson(Map<String, dynamic> body) {
+    final content = body['content'];
+    final remoteId = body['mRemoteDmId'] ?? '';
+    final action = body['action'] ?? '';
+    final size = castNumber(body['size'] ?? 1, 'size');
+    final type = castNumber(body['type'] ?? 1, 'type');
+    final color = castNumber(body['color'] ?? 1, 'color');
+    if (content is! String ||
+        content.isEmpty ||
+        remoteId is! String ||
+        action is! String ||
+        size <= 0 ||
+        size > 0x7fffffff ||
+        size != size.toInt() ||
+        type < 1 ||
+        type > 7 ||
+        type != type.toInt() ||
+        color < -0x80000000 ||
+        color > 0xffffffff ||
+        color != color.toInt()) {
+      throw const FormatException('Invalid remote danmaku');
+    }
+    return CastRemoteDanmaku(
+      content: content,
+      size: size.toInt(),
+      type: type.toInt(),
+      color: color.toInt() & 0xffffffff,
+      remoteId: remoteId,
+      action: action,
+    );
+  }
+
+  final String content;
+  final int size;
+  final int type;
+  final int color;
+  final String remoteId;
+  final String action;
+}
+
 /// Native playback and presentation boundary; injected in protocol tests.
 abstract interface class CastPlaybackController {
   CastPlaybackSnapshot get snapshot;
@@ -193,6 +244,7 @@ abstract interface class CastPlaybackController {
   Future<void> setVolume(double volume);
   Future<void> setSpeed(double speed);
   Future<void> setDanmaku(bool open);
+  Future<void> appendDanmaku(CastRemoteDanmaku danmaku);
   Future<void> setConnection(bool connected, String name);
   Future<void> dispose();
 }
@@ -437,6 +489,17 @@ class CastSessionPlayer implements CastPlayer {
           _requireCurrent(generation);
           rethrow;
         }
+      case 'SendDanmaku':
+        final danmaku = CastRemoteDanmaku.fromJson(body);
+        final request = _request;
+        if (request == null ||
+            request.isLive ||
+            request.integer('cid') <= 0 ||
+            _source == null ||
+            _protocolState != null) {
+          throw UnsupportedError('No active video danmaku');
+        }
+        await _playback.appendDanmaku(danmaku);
       case 'SwitchDanmaku':
         final open = body['open'];
         if (open is! bool) {

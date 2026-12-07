@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:PiliPlus/grpc/bilibili/community/service/dm/v1.pb.dart'
+    show DanmakuElem;
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/services/cast/cast_danmaku_timeline.dart';
@@ -17,11 +19,13 @@ class CastDanmakuOverlay extends StatefulWidget {
     required this.snapshot,
     required this.seekRevision,
     this.sourceFactory,
+    this.remoteDanmaku,
   });
 
   final int cid;
   final CastPlaybackSnapshot snapshot;
   final int seekRevision;
+  final Stream<CastRemoteDanmaku>? remoteDanmaku;
 
   /// The overlay owns each source returned here, including its disposal.
   final CastDanmakuSource Function()? sourceFactory;
@@ -36,6 +40,8 @@ class _CastDanmakuOverlayState extends State<CastDanmakuOverlay> {
   late final double _opacity = Pref.danmakuOpacity;
   late final bool _showVipDanmaku = Pref.showVipDanmaku;
   DanmakuController<DanmakuExtra>? _controller;
+  StreamSubscription<CastRemoteDanmaku>? _remoteSubscription;
+  final List<CastRemoteDanmaku> _remotePending = [];
   final Set<int> _pending = {};
   final Set<int> _failed = {};
   int _epoch = 0;
@@ -56,7 +62,16 @@ class _CastDanmakuOverlayState extends State<CastDanmakuOverlay> {
     _createTimeline();
     _option = _options();
     _lastPosition = _position - 1;
+    _listenRemoteDanmaku();
     _scheduleSync();
+  }
+
+  void _listenRemoteDanmaku() {
+    _remoteSubscription = widget.remoteDanmaku?.listen((danmaku) {
+      if (!_enabled) return;
+      _remotePending.add(danmaku);
+      _scheduleSync();
+    });
   }
 
   void _createTimeline() {
@@ -76,6 +91,11 @@ class _CastDanmakuOverlayState extends State<CastDanmakuOverlay> {
   @override
   void didUpdateWidget(CastDanmakuOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.remoteDanmaku != widget.remoteDanmaku) {
+      unawaited(_remoteSubscription?.cancel());
+      _remotePending.clear();
+      _listenRemoteDanmaku();
+    }
     final sourceChanged =
         oldWidget.cid != widget.cid ||
         oldWidget.sourceFactory != widget.sourceFactory;
@@ -91,6 +111,7 @@ class _CastDanmakuOverlayState extends State<CastDanmakuOverlay> {
       _failed.clear();
     }
     if (discontinuity || toggled) {
+      _remotePending.clear();
       // Invalidate callbacks, not cached segments (same-video quality/seek/toggle).
       _epoch++;
       _pending.clear();
@@ -113,6 +134,7 @@ class _CastDanmakuOverlayState extends State<CastDanmakuOverlay> {
       _scheduled = false;
       if (mounted) _synchronize();
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _synchronize() {
@@ -150,6 +172,31 @@ class _CastDanmakuOverlayState extends State<CastDanmakuOverlay> {
       for (final element in _timeline.between(_lastPosition, position)) {
         // Code/BAS comments are not supported by the canvas video renderer.
         if (element.mode < 1 || element.mode > 7) continue;
+        addVideoDanmaku(
+          controller,
+          element,
+          weight: DanmakuOptions.danmakuWeight,
+          blockColorful: DanmakuOptions.blockColorful,
+          showVipDanmaku: _showVipDanmaku,
+        );
+      }
+    }
+    if (_remotePending.isNotEmpty) {
+      final pending = _remotePending.toList(growable: false);
+      _remotePending.clear();
+      for (final danmaku in pending) {
+        final element = DanmakuElem(
+          content: danmaku.content,
+          fontsize: danmaku.size.clamp(1, 0x7fffffff),
+          mode: danmaku.type,
+          color: danmaku.color & 0xffffffff,
+          idStr: danmaku.remoteId,
+          action: danmaku.action,
+          progress: position,
+          isSelf: true,
+          weight: 10,
+        );
+        if (_timeline.filters?.remove(element) ?? false) continue;
         addVideoDanmaku(
           controller,
           element,
@@ -207,6 +254,7 @@ class _CastDanmakuOverlayState extends State<CastDanmakuOverlay> {
 
   @override
   void dispose() {
+    unawaited(_remoteSubscription?.cancel());
     _timeline.dispose();
     _controller = null;
     super.dispose();
