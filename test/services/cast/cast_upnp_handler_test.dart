@@ -188,6 +188,24 @@ void main() {
     expect(player.info['danmakuState'], {'open': false});
   });
 
+  test('NirvanaControl reads current account state after login and logout', () async {
+    for (final mid in [0, 1001, 1002, 0]) {
+      player.tvInfo
+        ..['tvMid'] = mid
+        ..['tvVipInfo'] = mid == 0 ? -1 : 0;
+      final app = await _action(
+        handler, 'GetAppInfo', {}, service: 'NirvanaControl',
+      );
+      expect(app.statusCode, 200);
+      expect(_value(app, 'CurrentSignedIn'), mid == 0 ? '0' : '1');
+      final account = await _action(
+        handler, 'GetAccountInfo', {}, service: 'NirvanaControl',
+      );
+      expect(account.statusCode, 200);
+      expect(_value(account, 'VipInfo'), mid == 0 ? '-1' : '0');
+    }
+  });
+
   test('AppendDanmaku decodes SOAP fields and reports invalid or failed requests', () async {
     final args = {
       'Content': '手机 <弹幕> & TV',

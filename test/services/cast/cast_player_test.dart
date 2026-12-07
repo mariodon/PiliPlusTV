@@ -1,7 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:PiliPlus/models/common/account_type.dart';
+import 'package:PiliPlus/services/cast/app_cast_player.dart';
 import 'package:PiliPlus/services/cast/cast_player.dart';
+import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _qualities = [
@@ -129,6 +133,7 @@ class _Controller implements CastPlaybackController {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late _Resolver resolver;
   late _Controller controller;
   late CastSessionPlayer player;
@@ -150,6 +155,46 @@ void main() {
     await player.dispose();
     if (!controller.disposed) await controller.dispose();
     await subscription.cancel();
+  });
+
+  test('app reports the current main account across login, switch, and logout', () async {
+    final previous = List<Account>.of(Accounts.accountMode);
+    addTearDown(() => Accounts.accountMode.setAll(0, previous));
+    LoginAccount account(String mid) => LoginAccount(
+      BiliCookieJar.fromJson({'DedeUserID': mid, 'bili_jct': 'test-csrf'}),
+      'test-access',
+      'test-refresh',
+      {},
+      'test-buvid',
+    );
+    final first = account('1001');
+    final second = account('1002');
+    final anonymous = AnonymousAccount();
+    Accounts.accountMode[AccountType.main.index] = anonymous;
+    Accounts.accountMode[AccountType.video.index] = second;
+    final app = AppCastPlayer(
+      resolver: resolver,
+      createController: () => controller,
+    );
+    addTearDown(app.dispose);
+    await app.handle('Play', {
+      'aid': 123,
+      'cid': 456,
+      'contentType': 0,
+      'accessKey': 'phone-only',
+    });
+    for (final (current, mid) in <(Account, int)>[
+      (anonymous, 0),
+      (first, 1001),
+      (second, 1002),
+      (anonymous, 0),
+    ]) {
+      Accounts.accountMode[AccountType.main.index] = current;
+      expect(await app.handle('GetTvInfo', {}), {
+        'tvMid': mid,
+        'tvVipInfo': mid == 0 ? -1 : 0,
+      });
+    }
   });
 
   test('normalizes aliases, seek units, and hides credentials from playInfo', () async {

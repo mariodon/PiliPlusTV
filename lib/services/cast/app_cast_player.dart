@@ -8,6 +8,7 @@ import 'package:PiliPlus/services/cast/cast_native_playback.dart';
 import 'package:PiliPlus/services/cast/cast_playback_page.dart';
 import 'package:PiliPlus/services/cast/cast_player.dart';
 import 'package:PiliPlus/services/cast/cast_source_resolver.dart';
+import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:get/get.dart';
@@ -29,6 +30,15 @@ class AppCastPlayer extends CastSessionPlayer {
             preferredCodecs: () => Pref.preferCodecs,
             liveStream: () => Pref.liveStream,
           ),
+      tvInfo: () {
+        final account = Accounts.main;
+        final isLogin = account.isLogin;
+        return {
+          'tvMid': isLogin ? account.mid : 0,
+          // Ordinary VIP status does not establish TV VIP entitlement.
+          'tvVipInfo': isLogin ? 0 : -1,
+        };
+      },
       createController:
           createController ??
           () => AppCastPlaybackController(
@@ -41,6 +51,7 @@ class AppCastPlayer extends CastSessionPlayer {
   AppCastPlayer._({
     required super.resolver,
     required super.createController,
+    required super.tvInfo,
   });
 }
 
