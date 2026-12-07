@@ -48,7 +48,7 @@ class PackageHeaderRes extends PackageHeader {
   final int headerSize;
 
   static PackageHeaderRes? fromBytesData(Uint8List data) {
-    if (data.length < 10) {
+    if (data.length < 16) {
       logger.w('数据不足以解析PackageHeader');
       return null;
     }
@@ -59,6 +59,9 @@ class PackageHeaderRes extends PackageHeader {
     final protocolVer = byteData.getUint16(6, Endian.big);
     final operationCode = byteData.getUint32(8, Endian.big);
     final seq = byteData.getUint32(12, Endian.big);
+    if (headerSize < 16 || totalSize < headerSize || totalSize > data.length) {
+      return null;
+    }
 
     return PackageHeaderRes(
       totalSize: totalSize,
@@ -146,12 +149,20 @@ class LiveMessageStream {
   int roomId, uid;
   List<String> servers;
   final List<void Function(dynamic obj)> _eventListeners = [];
+  final void Function(Object error, StackTrace stack)? onDisconnected;
+  final void Function()? onAuthenticated;
+  final WebSocketChannel Function(Uri uri) _connect;
+  final bool showConnectionErrors;
   LiveMessageStream({
     required this.streamToken,
     required this.roomId,
     required this.uid,
     required this.servers,
-  });
+    this.onDisconnected,
+    this.onAuthenticated,
+    this.showConnectionErrors = true,
+    WebSocketChannel Function(Uri uri)? connect,
+  }) : _connect = connect ?? WebSocketChannel.connect;
 
   static final _zlib = ZLibDecoder();
 
@@ -159,9 +170,13 @@ class LiveMessageStream {
   WebSocketChannel? _channel;
   StreamSubscription? _socketSubscription;
   Timer? _timer;
+  Timer? _authTimer;
+  bool _initializing = false;
   static const String logTag = "LiveStreamService";
 
   Future<void> init() async {
+    if (!_active || _initializing || _channel != null) return;
+    _initializing = true;
     final authPackage = AuthPackage(
       header: const PackageHeader(
         protocolVer: 1,
@@ -178,67 +193,59 @@ class LiveMessageStream {
       ),
     );
 
-    // final marshaledData = authPackage.marshal();
-    // logger.d(marshaledData);
     try {
-      Future<WebSocketChannel> getSocket() async {
-        for (final server in servers) {
-          try {
-            final channel = WebSocketChannel.connect(Uri.parse(server));
-            await channel.ready;
-            return channel;
-          } catch (_) {}
+      for (final server in servers) {
+        if (!_active) return;
+        WebSocketChannel? candidate;
+        try {
+          candidate = _connect(Uri.parse(server));
+          _channel = candidate;
+          await candidate.ready.timeout(const Duration(seconds: 15));
+          if (!_active) return;
+          break;
+        } catch (_) {
+          if (candidate != null) _closeChannel(candidate);
+          _channel = null;
         }
-        throw Exception("all servers connect failed");
       }
-
-      _channel = await getSocket();
-      if (!_active) {
-        if (kDebugMode) logger.i("$logTag init inactive $hashCode");
-        close();
-        return;
-      }
-      // logger
-      //   ..d('$logTag ===> TCP连接建立')
-      //   ..d('$logTag ===> 发送认证包');
-      _socketSubscription = _channel?.stream.listen(
+      if (!_active) return;
+      final channel = _channel;
+      if (channel == null) throw StateError('All live danmaku servers failed');
+      _socketSubscription = channel.stream.listen(
         onData,
-        onDone: close,
-        onError: (_) => close(),
+        onDone: () => _disconnect(StateError('Live danmaku connection closed')),
+        onError: _disconnect,
       );
-      _channel?.sink.add(authPackage.marshal());
-    } catch (e) {
-      SmartDialog.showToast("弹幕地址链接失败: $e");
+      _authTimer = Timer(
+        const Duration(seconds: 15),
+        () => _disconnect(
+          TimeoutException('Live danmaku authentication timed out'),
+        ),
+      );
+      channel.sink.add(authPackage.marshal());
+    } catch (error, stack) {
+      if (_active) {
+        if (showConnectionErrors) {
+          SmartDialog.showToast('弹幕地址链接失败: $error');
+        }
+        _disconnect(error, stack);
+      }
+    } finally {
+      _initializing = false;
     }
   }
 
-  @pragma('vm:notify-debugger-on-exception')
-  void _processingData(Uint8List data) {
-    try {
-      final subHeader = PackageHeaderRes.fromBytesData(data);
-      if (subHeader != null) {
-        if (_eventListeners.isNotEmpty) {
-          final msgBody = jsonDecode(
-            utf8.decode(
-              Uint8List.sublistView(
-                data,
-                subHeader.headerSize,
-                subHeader.totalSize,
-              ),
-            ),
-          );
-          for (final f in _eventListeners) {
-            f(msgBody);
-          }
-        }
-        if (subHeader.totalSize < data.length) {
-          _processingData(Uint8List.sublistView(data, subHeader.totalSize));
-        }
-      }
-    } catch (_) {}
+  void _disconnect(Object error, [StackTrace? stack]) {
+    if (!_active) return;
+    close();
+    onDisconnected?.call(error, stack ?? StackTrace.current);
   }
 
-  Future<void> _heartBeat() async {
+  static void _closeChannel(WebSocketChannel channel) {
+    unawaited(channel.sink.close().then<void>((_) {}, onError: (Object _) {}));
+  }
+
+  void _heartBeat() {
     if (!_active) {
       if (kDebugMode) logger.i("$logTag init heartBeat inactive $hashCode");
       close();
@@ -263,8 +270,8 @@ class LiveMessageStream {
       );
       try {
         _channel?.sink.add(package.marshal());
-      } catch (_) {
-        timer.cancel();
+      } catch (error, stack) {
+        _disconnect(error, stack);
       }
       heartBeatCount++;
     });
@@ -275,50 +282,73 @@ class LiveMessageStream {
   }
 
   @pragma('vm:notify-debugger-on-exception')
-  void onData(dynamic data) {
-    final header = PackageHeaderRes.fromBytesData(data as Uint8List);
-    if (header != null) {
-      //心跳包回复不用处理
-      if (header.operationCode == 3) return;
-      if (header.operationCode == 8) {
-        _heartBeat();
-      }
-      final List<int> decompressedData;
+  void onData(dynamic data, {bool allowCompressed = true}) {
+    if (!_active || data is! List<int>) return;
+    final bytes = data is Uint8List ? data : Uint8List.fromList(data);
+    var offset = 0;
+    while (_active && offset < bytes.length) {
+      final packet = Uint8List.sublistView(bytes, offset);
+      final header = PackageHeaderRes.fromBytesData(packet);
+      if (header == null) return;
+      final body = Uint8List.sublistView(
+        packet,
+        header.headerSize,
+        header.totalSize,
+      );
+      offset += header.totalSize;
       try {
-        switch (header.protocolVer) {
-          case 0:
-          case 1:
-            _processingData(data);
+        if (header.operationCode == 8) {
+          final Object? response;
+          try {
+            response = jsonDecode(utf8.decode(body));
+          } catch (error, stack) {
+            _disconnect(error, stack);
             return;
-          case 2:
-            decompressedData = _zlib.convert(Uint8List.sublistView(data, 0x10));
-            break;
-          case 3:
-            decompressedData = Request.brotli.convert(
-              Uint8List.sublistView(data, 0x10),
-            );
-          //debugPrint('Body: ${utf8.decode()}');
-          default:
+          }
+          if (response is! Map || response['code'] != 0) {
+            _disconnect(StateError('Live danmaku authentication rejected'));
             return;
+          }
+          _authTimer?.cancel();
+          _authTimer = null;
+          _heartBeat();
+          onAuthenticated?.call();
+        } else if (header.operationCode == 5) {
+          if (allowCompressed &&
+              (header.protocolVer == 2 || header.protocolVer == 3)) {
+            final decoded = header.protocolVer == 2
+                ? _zlib.convert(body)
+                : Request.brotli.convert(body);
+            onData(decoded, allowCompressed: false);
+          } else if (header.protocolVer == 0 || header.protocolVer == 1) {
+            final message = jsonDecode(utf8.decode(body));
+            for (final listener in _eventListeners) {
+              try {
+                listener(message);
+              } catch (_) {
+                // A malformed command must not discard subsequent commands.
+              }
+            }
+          }
         }
-        _processingData(
-          decompressedData is Uint8List
-              ? decompressedData
-              : Uint8List.fromList(decompressedData),
-        );
-      } catch (_) {}
+      } catch (_) {
+        // Packet framing remains valid even when this payload is malformed.
+      }
     }
   }
 
   void close() {
     _active = false;
+    _authTimer?.cancel();
+    _authTimer = null;
     if (kDebugMode) logger.i("$logTag close $hashCode");
     _timer?.cancel();
     _timer = null;
     _eventListeners.clear();
-    _socketSubscription?.cancel();
+    unawaited(_socketSubscription?.cancel().catchError((Object _) {}));
     _socketSubscription = null;
-    _channel?.sink.close();
+    final channel = _channel;
+    if (channel != null) _closeChannel(channel);
     _channel = null;
   }
 }

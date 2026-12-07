@@ -1,8 +1,7 @@
 part of 'package:PiliPlus/pages/live_room/controller.dart';
 
 mixin _LiveBlockMixin on _LiveMedalMixin {
-  late final List<String> _keywordList = [];
-  late final Set<int> _shieldUids = {};
+  final _blockRules = LiveDanmakuBlockRules();
 
   Future<void> _fetchBlockRules() async {
     medalController = Get.putOrFind(FansMedalController.new);
@@ -17,20 +16,23 @@ mixin _LiveBlockMixin on _LiveMedalMixin {
       final shieldInfo = response.shieldInfo;
       if (shieldInfo == null) return;
       if (shieldInfo.keywordList case final keywordList?) {
-        _keywordList.assignAll(keywordList);
+        _blockRules.keywords
+          ..clear()
+          ..addAll(keywordList);
       }
       if (shieldInfo.shieldUserList case final shieldUserList?) {
-        _shieldUids.assignAll(shieldUserList.map((e) => e.uid));
+        _blockRules.uids
+          ..clear()
+          ..addAll(shieldUserList.map((e) => e.uid));
       }
     }
   }
 
   void updateBlockRules(List<String> keywords, Iterable<int> uids) {
-    _keywordList.assignAll(keywords);
-    _shieldUids.assignAll(uids);
+    _blockRules.update(keywords, uids);
   }
 
   bool isBlocked(String text, Object uid) {
-    return _keywordList.any(text.contains) || _shieldUids.contains(uid);
+    return _blockRules.isBlocked(text, uid);
   }
 }
