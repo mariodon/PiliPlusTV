@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:PiliPlus/common/widgets/progress_bar/audio_video_progress_bar.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/tv_seek_feedback.dart';
 import 'package:PiliPlus/services/cast/app_cast_player.dart';
@@ -19,6 +21,7 @@ class _ViewController extends AppCastPlaybackController {
   final switchedQualities = <int>[];
   int currentQuality = 80;
   List<Map<String, dynamic>> availableQualities = const [];
+  Completer<void>? qualitySwitch;
   int? playState;
   bool isBuffering = false;
   Duration? lastSeek;
@@ -44,12 +47,15 @@ class _ViewController extends AppCastPlaybackController {
     }
     return availableQualities.isNotEmpty ? '画质' : '';
   }
+
   @override
   Future<void> switchQuality(int qn) async {
     switchedQualities.add(qn);
+    await qualitySwitch?.future;
     currentQuality = qn;
     updates.value++;
   }
+
   @override
   Duration get buffered => const Duration(seconds: 60);
   @override
@@ -142,6 +148,26 @@ void main() {
     await tester.sendKeyEvent(key);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 220));
+  }
+
+  void provideQualities(_ViewController controller) {
+    controller
+      ..currentQuality = controller.live ? 400 : 80
+      ..availableQualities = [
+        {
+          'quality': controller.live ? 10000 : 120,
+          'description': controller.live ? '原画' : '4K 超清',
+          'displayDesc': controller.live ? '原画' : '4K',
+          'superscript': controller.live ? '' : 'VIP',
+        },
+        {
+          'quality': controller.live ? 400 : 80,
+          'description': controller.live ? '蓝光' : '1080P 高清',
+          'displayDesc': controller.live ? '蓝光' : '1080P',
+          'superscript': '',
+        },
+      ];
+    controller.updates.value++;
   }
 
   testWidgets('live failure replaces loading and clears after replay starts', (
@@ -271,38 +297,133 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('TV quality menu switches quality and updates footer label', (
-    tester,
-  ) async {
-    final controller = await open(tester);
-    controller
-      ..currentQuality = 80
-      ..availableQualities = const [
-        {
-          'quality': 120,
-          'description': '4K 超清',
-          'displayDesc': '4K',
-          'superscript': 'VIP',
-        },
-        {
-          'quality': 80,
-          'description': '1080P 高清',
-          'displayDesc': '1080P',
-          'superscript': '',
-        },
-      ];
-    controller.updates.value++;
-    await tester.pump();
+  for (final live in [false, true]) {
+    testWidgets(
+      '${live ? 'live' : 'video'} quality uses source options and remote focus',
+      (tester) async {
+        final controller = await open(tester, live: live);
+        await press(tester, LogicalKeyboardKey.contextMenu);
+        expect(find.byTooltip('清晰度'), findsNothing);
+        provideQualities(controller);
+        controller.qualitySwitch = Completer<void>();
+        await tester.pump();
 
-    await press(tester, LogicalKeyboardKey.contextMenu);
-    expect(find.text('1080P'), findsOneWidget);
-    await tester.tap(find.text('1080P'));
-    await tester.pumpAndSettle();
-    expect(find.text('4K 超清'), findsOneWidget);
-    await tester.tap(find.text('4K 超清'));
-    await tester.pumpAndSettle();
-    expect(controller.switchedQualities, [120]);
-    expect(find.text('4K'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-  });
+        final originalLabel = live ? '蓝光' : '1080P';
+        final selectedLabel = live ? '原画' : '4K';
+        final selectedDescription = live ? '原画' : '4K 超清';
+        for (var i = 0; i < (live ? 1 : 3); i++) {
+          await press(tester, LogicalKeyboardKey.arrowRight);
+        }
+        expect(
+          Focus.of(tester.element(find.text(originalLabel))).hasFocus,
+          isTrue,
+        );
+        await press(tester, LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(find.text(selectedDescription), findsOneWidget);
+        await tester.pump(const Duration(seconds: 6));
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        await press(tester, LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+
+        expect(controller.switchedQualities, [live ? 10000 : 120]);
+        expect(find.text(originalLabel), findsOneWidget);
+        expect(
+          Focus.of(tester.element(find.text(originalLabel))).hasFocus,
+          isTrue,
+        );
+        expect(find.byTooltip('清晰度').hitTestable(), findsOneWidget);
+        controller.qualitySwitch!.complete();
+        await tester.pumpAndSettle();
+        expect(find.text(selectedLabel), findsOneWidget);
+        expect(
+          Focus.of(tester.element(find.text(selectedLabel))).hasFocus,
+          isTrue,
+        );
+
+        await press(tester, LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        await press(tester, LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(controller.switchedQualities, [live ? 10000 : 120]);
+
+        await press(tester, LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(
+          find.byWidgetPredicate((widget) => widget is PopupMenuItem<int>),
+          findsNWidgets(2),
+        );
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(controller.stopped, isFalse);
+        expect(controller.switchedQualities, [live ? 10000 : 120]);
+        expect(
+          Focus.of(tester.element(find.text(selectedLabel))).hasFocus,
+          isTrue,
+        );
+        expect(find.byTooltip('清晰度').hitTestable(), findsOneWidget);
+        await tester.pump(const Duration(seconds: 4));
+        expect(find.byTooltip('清晰度').hitTestable(), findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(milliseconds: 220));
+        expect(find.byTooltip('清晰度').hitTestable(), findsNothing);
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(controller.stopped, isTrue);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  for (final cancelled in [false, true]) {
+    testWidgets(
+      'quality ${cancelled ? 'cancellation' : 'failure'} keeps confirmed quality and permits retry',
+      (tester) async {
+        final controller = await open(tester);
+        provideQualities(controller);
+        controller.qualitySwitch = Completer<void>();
+        await tester.pump();
+        await press(tester, LogicalKeyboardKey.contextMenu);
+        await tester.tap(find.text('1080P'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('4K 超清'));
+        await tester.pumpAndSettle();
+        expect(find.text('1080P'), findsOneWidget);
+
+        controller.qualitySwitch!.completeError(
+          cancelled
+              ? const CastPlaybackCancelled()
+              : StateError('Quality unavailable'),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.currentQuality, 80);
+        expect(find.text('1080P'), findsOneWidget);
+        expect(
+          find.text('播放操作失败'),
+          cancelled ? findsNothing : findsOneWidget,
+        );
+        if (!cancelled) {
+          await tester.pump(
+            tester.widget<SnackBar>(find.byType(SnackBar)).duration,
+          );
+          await tester.pumpAndSettle();
+          await press(tester, LogicalKeyboardKey.contextMenu);
+        }
+
+        controller.qualitySwitch = Completer<void>();
+        await tester.tap(find.text('1080P'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('4K 超清'));
+        await tester.pumpAndSettle();
+        controller.qualitySwitch!.complete();
+        await tester.pumpAndSettle();
+        expect(controller.switchedQualities, [120, 120]);
+        expect(find.text('4K'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 }
