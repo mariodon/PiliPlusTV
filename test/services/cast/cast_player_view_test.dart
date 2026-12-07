@@ -19,10 +19,14 @@ class _ViewController extends AppCastPlaybackController {
   final switchedQualities = <int>[];
   int currentQuality = 80;
   List<Map<String, dynamic>> availableQualities = const [];
+  int? playState;
+  bool isBuffering = false;
   Duration? lastSeek;
 
   @override
   bool get isLive => live;
+  @override
+  bool get buffering => isBuffering;
   @override
   int get quality => currentQuality;
   @override
@@ -57,7 +61,7 @@ class _ViewController extends AppCastPlaybackController {
 
   @override
   CastPlaybackSnapshot get snapshot => CastPlaybackSnapshot(
-    playState: playing ? 4 : 5,
+    playState: playState ?? (playing ? 4 : 5),
     position: position,
     duration: const Duration(minutes: 5),
     danmaku: danmaku,
@@ -139,6 +143,32 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 220));
   }
+
+  testWidgets('live failure replaces loading and clears after replay starts', (
+    tester,
+  ) async {
+    final controller = await open(tester, live: true);
+    controller
+      ..playState = 2
+      ..isBuffering = true;
+    controller.updates.value++;
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    controller.playState = 8;
+    controller.updates.value++;
+    await tester.pump();
+    expect(find.textContaining('投屏播放失败'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    controller
+      ..playState = 4
+      ..isBuffering = false;
+    controller.updates.value++;
+    await tester.pump();
+    expect(find.textContaining('投屏播放失败'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
 
   testWidgets('TV controls toggle play, danmaku, volume, auto-hide, and back', (
     tester,

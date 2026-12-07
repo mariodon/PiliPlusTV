@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/playback_wakelock.dart';
+import 'package:PiliPlus/services/cast/cast_native_playback.dart';
 import 'package:PiliPlus/services/cast/cast_playback_page.dart';
 import 'package:PiliPlus/services/cast/cast_player.dart';
 import 'package:PiliPlus/services/cast/cast_source_resolver.dart';
@@ -63,7 +64,13 @@ class AppCastPlaybackController implements CastPlaybackController {
   bool _stopped = true;
   int _generation = 0;
   int _state = 0;
-  bool _openError = false;
+  CastNativePlaybackEvents? _nativePlayback;
+  int _loadGeneration = -1;
+  int _nativeGeneration = -1;
+  int? _nativeEntryId;
+  int? _nativeTerminalState;
+  bool _mediaLoaded = false;
+  bool _playbackStarted = false;
   double _volume = 100;
   bool _danmaku = false;
   int _danmakuRevision = 0;
@@ -155,6 +162,69 @@ class AppCastPlaybackController implements CastPlaybackController {
     if (!_current(generation)) throw const CastPlaybackCancelled();
   }
 
+  void _onNativePlayback(CastNativePlaybackEvent event) {
+    if (_disposed || _stopped) return;
+    if (event.type == CastNativePlaybackEventType.started) {
+      _nativeGeneration = _loadGeneration;
+      _nativeEntryId = event.entryId;
+      _nativeTerminalState = null;
+      _mediaLoaded = false;
+      _playbackStarted = false;
+    }
+    if (!_current(_nativeGeneration) || event.entryId != _nativeEntryId) return;
+    switch (event.type) {
+      case CastNativePlaybackEventType.started:
+        break;
+      case CastNativePlaybackEventType.loaded:
+        _mediaLoaded = true;
+      case CastNativePlaybackEventType.restarted:
+        _playbackStarted = true;
+        _nativeTerminalState = null;
+      case CastNativePlaybackEventType.completed:
+        _nativeTerminalState = 6;
+      case CastNativePlaybackEventType.failed:
+        _nativeTerminalState = 8;
+    }
+    _syncPlaybackState(
+      errorCode: event.type == CastNativePlaybackEventType.failed ? -1 : null,
+    );
+  }
+
+  void _resetNativePlayback() {
+    _loadGeneration = -1;
+    _nativeGeneration = -1;
+    _nativeEntryId = null;
+    _nativeTerminalState = null;
+    _mediaLoaded = false;
+    _playbackStarted = false;
+  }
+
+  void _syncPlaybackState({int? errorCode}) {
+    final player = _player;
+    if (_disposed ||
+        _opening ||
+        _stopped ||
+        player == null ||
+        !_current(_nativeGeneration)) {
+      return;
+    }
+    final wasPlaying = _state == 4;
+    final native = player.state;
+    _state =
+        _nativeTerminalState ??
+        (!_mediaLoaded
+            ? 2
+            : native.completed
+            ? 6
+            : native.playing
+            ? (_playbackStarted ? 4 : 3)
+            : 5);
+    _notify(errorCode: errorCode);
+    if (_state == 8 || wasPlaying != (_state == 4)) {
+      unawaited(_wake(_state == 4));
+    }
+  }
+
   Future<void> _createPlayer(int generation) async {
     if (_player != null) return;
     final hwdec = Pref.enableHA ? Pref.hardwareDecoding : null;
@@ -173,6 +243,7 @@ class AppCastPlaybackController implements CastPlaybackController {
       await player.dispose();
       return;
     }
+    CastNativePlaybackEvents? nativePlayback;
     try {
       final controller = await VideoController.create(
         player,
@@ -186,26 +257,30 @@ class AppCastPlaybackController implements CastPlaybackController {
         await player.dispose();
         return;
       }
-      _player = player;
-      video = controller;
       if (Platform.isAndroid) player.setProperty('force-window', 'no');
       if (!_systemVolume) await player.setVolume(_volume);
+      if (!_current(generation)) {
+        await player.dispose();
+        return;
+      }
+      // Decoder log errors are not terminal; libmpv END_FILE supplies that result.
+      nativePlayback = CastNativePlaybackEvents(player, _onNativePlayback);
       final stream = player.stream;
+      _player = player;
+      video = controller;
+      _nativePlayback = nativePlayback;
       _subscriptions.addAll([
-        stream.playing.listen((playing) {
-          if (_disposed || _opening || _stopped) return;
-          _state = playing
-              ? 4
-              : player.state.completed
-              ? 6
-              : 5;
-          _notify();
-          unawaited(_wake(playing));
-        }),
+        stream.playing.listen((_) => _syncPlaybackState()),
         stream.completed.listen((completed) {
-          if (!_disposed && completed && !_opening && !_stopped) {
-            _state = 6;
-            _notify();
+          if (completed) {
+            if (_mediaLoaded &&
+                _nativeTerminalState != 8 &&
+                _current(_nativeGeneration)) {
+              _nativeTerminalState = 6;
+              _syncPlaybackState();
+            }
+          } else {
+            _syncPlaybackState();
           }
         }),
         stream.position.listen((_) {
@@ -220,14 +295,11 @@ class AppCastPlaybackController implements CastPlaybackController {
         stream.buffering.listen((_) {
           if (!_opening) _notify();
         }),
-        stream.error.listen((_) {
-          if (_disposed || _stopped) return;
-          _state = 8;
-          if (_opening) _openError = true;
-          _notify(errorCode: _opening ? null : -1);
-        }),
       ]);
     } catch (_) {
+      if (!identical(_nativePlayback, nativePlayback)) {
+        nativePlayback?.dispose();
+      }
       if (!identical(_player, player)) await player.dispose();
       rethrow;
     }
@@ -277,6 +349,8 @@ class AppCastPlaybackController implements CastPlaybackController {
     final generation = ++_generation;
     return _enqueue(() async {
       _requireCurrent(generation);
+      _nativePlayback?.drain();
+      _resetNativePlayback();
       _opening = true;
       _stopped = false;
       _state = 2;
@@ -295,7 +369,11 @@ class AppCastPlaybackController implements CastPlaybackController {
       _qualities = List.unmodifiable(source.qualities);
       _request = request;
       _notify();
+      var mediaOpened = false;
       try {
+        if (speed <= 0 || speed > 4) {
+          throw const FormatException('Invalid playback speed');
+        }
         await _createPlayer(generation);
         _requireCurrent(generation);
         await PlPlayerController.pauseIfExists();
@@ -306,34 +384,40 @@ class AppCastPlaybackController implements CastPlaybackController {
             ? source.url
             : 'edl://!no_chapters;%${utf8.encode(source.url).length}%${source.url};'
                   '!new_stream;!no_chapters;%${utf8.encode(audio).length}%$audio';
-        _openError = false;
+        _nativePlayback?.drain();
+        _loadGeneration = generation;
         _player!.setMediaHeader(
           userAgent: source.headers['user-agent'] ?? '',
           referer: source.headers['referer'] ?? '',
         );
+        mediaOpened = true;
         await _player!.open(
           Media(url, start: request.isLive ? null : position),
           play: false,
         );
         _requireCurrent(generation);
-        if (_openError) throw StateError('Unable to open cast media');
-        if (speed <= 0 || speed > 4) {
-          throw const FormatException('Invalid playback speed');
-        }
         await _player!.setRate(request.isLive ? 1 : speed);
         _requireCurrent(generation);
-        _opening = false;
-        _state = 3;
-        _notify();
         if (play) await _player!.play();
         _requireCurrent(generation);
-        _state = _player!.state.playing ? 4 : 5;
-        _notify();
-        if (_state == 4) await _wake(true);
+        if (_nativeTerminalState == 8) {
+          throw StateError('Unable to open cast media');
+        }
+        _opening = false;
+        _syncPlaybackState();
       } catch (_) {
+        if (mediaOpened && _current(generation)) {
+          _loadGeneration = -1;
+          try {
+            await _player?.stop();
+          } catch (_) {}
+          _nativePlayback?.drain();
+        }
         _requireCurrent(generation);
+        _nativeTerminalState = 8;
         _state = 8;
         _notify();
+        unawaited(_wake(false));
         rethrow;
       } finally {
         _opening = false;
@@ -380,7 +464,9 @@ class AppCastPlaybackController implements CastPlaybackController {
     ++_generation;
     return _enqueue(() async {
       _stopped = true;
+      _resetNativePlayback();
       await _player?.stop();
+      _nativePlayback?.drain();
       _state = 7;
       _request = null;
       _sourceTitle = '';
@@ -458,6 +544,8 @@ class AppCastPlaybackController implements CastPlaybackController {
       await subscription.cancel();
     }
     _subscriptions.clear();
+    _nativePlayback?.dispose();
+    _nativePlayback = null;
     await _player?.dispose();
     _player = null;
     video = null;

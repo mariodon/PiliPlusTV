@@ -430,17 +430,17 @@ class _CastPlaybackPageState extends State<CastPlaybackPage>
                           remoteDanmaku: controller.remoteDanmaku,
                         ),
                     ],
-                    if (state.playState == 2 ||
-                        state.playState == 3 ||
-                        controller.buffering)
-                      const Center(child: CircularProgressIndicator()),
                     if (state.playState == 8)
                       const Center(
                         child: Text(
                           '投屏播放失败，请在手机上重新播放',
                           style: TextStyle(color: Colors.white),
                         ),
-                      ),
+                      )
+                    else if (state.playState == 2 ||
+                        state.playState == 3 ||
+                        controller.buffering)
+                      const Center(child: CircularProgressIndicator()),
                     if (_restoreSpeed != null)
                       const Align(
                         alignment: Alignment.topCenter,
