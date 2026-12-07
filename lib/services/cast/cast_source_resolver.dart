@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
+import 'package:PiliPlus/models/common/video/video_decode_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/services/cast/cast_player.dart';
 import 'package:PiliPlus/utils/app_sign.dart';
@@ -11,20 +12,25 @@ import 'package:dio/dio.dart';
 /// Deliberately does not use Request(), its cookies, interceptors or account.
 /// The phone access key is sent only as mobile_access_key to the TV resolver.
 class AppCastSourceResolver implements CastSourceResolver {
-  AppCastSourceResolver({Dio? client})
-    : _client =
-          client ??
-          Dio(
-            BaseOptions(
-              baseUrl: 'https://api.bilibili.com',
-              connectTimeout: const Duration(seconds: 10),
-              receiveTimeout: const Duration(seconds: 20),
-              followRedirects: false,
-              headers: {'user-agent': BrowserUa.pc},
-            ),
-          );
+  AppCastSourceResolver({
+    Dio? client,
+    this._preferredCodecs,
+    this._liveStream,
+  }) : _client =
+           client ??
+           Dio(
+             BaseOptions(
+               baseUrl: 'https://api.bilibili.com',
+               connectTimeout: const Duration(seconds: 10),
+               receiveTimeout: const Duration(seconds: 20),
+               followRedirects: false,
+               headers: {'user-agent': BrowserUa.pc},
+             ),
+           );
 
   final Dio _client;
+  final List<VideoDecodeFormatType> Function()? _preferredCodecs;
+  final List? Function()? _liveStream;
   final _cancel = CancelToken();
   bool _disposed = false;
 
@@ -43,7 +49,15 @@ class AppCastSourceResolver implements CastSourceResolver {
       validateCastUrl(url);
       return CastMediaSource(url: url);
     }
-    final params = parameters(request, quality: quality);
+    final liveStream = request.isLive ? _liveStream?.call() : null;
+    final preferredCodecs = request.isLive
+        ? const <VideoDecodeFormatType>[]
+        : _preferredCodecs?.call() ?? const <VideoDecodeFormatType>[];
+    final params = parameters(
+      request,
+      quality: quality,
+      liveStream: liveStream,
+    );
     final titleFuture = quality == null && request.title.isEmpty
         ? _resolveTitle(request)
         : null;
@@ -79,6 +93,8 @@ class AppCastSourceResolver implements CastSourceResolver {
       live: request.isLive,
       quality: quality ?? request.desiredQuality,
       title: title,
+      preferredCodecs: preferredCodecs,
+      liveStream: liveStream,
     );
   }
 
@@ -122,7 +138,12 @@ class AppCastSourceResolver implements CastSourceResolver {
         if (epId > 0 && root['episodes'] is List) {
           for (final item in root['episodes'] as List) {
             if (item is Map && (item['id'] == epId || item['ep_id'] == epId)) {
-              for (final key in ['share_copy', 'show_title', 'long_title', 'title']) {
+              for (final key in [
+                'share_copy',
+                'show_title',
+                'long_title',
+                'title',
+              ]) {
                 final text = item[key];
                 if (text is String && text.isNotEmpty) return text;
               }
@@ -155,6 +176,7 @@ class AppCastSourceResolver implements CastSourceResolver {
   static Map<String, dynamic> parameters(
     CastMediaRequest request, {
     int? quality,
+    List? liveStream,
   }) {
     final type = request.contentType;
     if (![0, 1, 2, 3, 4].contains(type)) {
@@ -204,8 +226,15 @@ class AppCastSourceResolver implements CastSourceResolver {
         'mobile_access_key': request.accessKey,
       if (request.isLive) ...{
         'is_dolby': '0',
-        'is_h265': '1',
-        'live_formats': '0,1,2',
+        'is_h265': switch (liveStream) {
+          [_, _, 'avc'] => '0',
+          _ => '1',
+        },
+        'live_formats': switch (_liveFormats(liveStream).first) {
+          'fmp4' => '0,2',
+          'ts' => '0,1',
+          _ => '0',
+        },
         'live_drm_types': '0',
       },
     };
@@ -216,6 +245,8 @@ class AppCastSourceResolver implements CastSourceResolver {
     required bool live,
     required int quality,
     String title = '',
+    List<VideoDecodeFormatType> preferredCodecs = const [],
+    List? liveStream,
   }) {
     final qualities = [
       for (final format in (data['support_formats'] as List? ?? const []))
@@ -227,7 +258,7 @@ class AppCastSourceResolver implements CastSourceResolver {
       }
       final streams = data['live_stream_v2'] ?? data['live_stream'];
       if (streams is Map) {
-        for (final format in ['ts', 'flv', 'fmp4']) {
+        for (final format in _liveFormats(liveStream)) {
           for (final item in (streams[format] as List? ?? const [])) {
             if (item is Map &&
                 (item['drm_key_systems'] as List?)?.isNotEmpty == true) {
@@ -262,7 +293,8 @@ class AppCastSourceResolver implements CastSourceResolver {
                 selected.id > target &&
                 video.id < selected.id) ||
             (video.id == selected.id &&
-                _codecRank(video.codecid) < _codecRank(selected.codecid))) {
+                _codecRank(video, preferredCodecs) <
+                    _codecRank(selected, preferredCodecs))) {
           selected = video;
         }
       }
@@ -320,13 +352,32 @@ class AppCastSourceResolver implements CastSourceResolver {
     };
   }
 
-  // Prefer AVC -> HEVC -> AV1 for TV hardware-decoder compatibility (incl. 4K).
-  static int _codecRank(int? codecid) => switch (codecid) {
-    7 => 0,
-    12 => 1,
-    13 => 2,
-    _ => 3,
+  // Match the official expected-format selection and its FLV fallback.
+  static List<String> _liveFormats(List? preference) => switch (preference) {
+    ['http_hls', 'fmp4', _] => const ['fmp4', 'ts', 'flv'],
+    ['http_hls', 'ts', _] => const ['ts', 'flv'],
+    _ => const ['flv'],
   };
+
+  static int _codecRank(
+    VideoItem video,
+    List<VideoDecodeFormatType> preferences,
+  ) {
+    for (var i = 0; i < preferences.length; i++) {
+      final preference = preferences[i];
+      final codecs = video.codecs;
+      final matches = codecs != null && codecs.isNotEmpty
+          ? preference.codes.any(codecs.startsWith)
+          : switch (preference) {
+              VideoDecodeFormatType.AVC => video.codecid == 7,
+              VideoDecodeFormatType.HEVC => video.codecid == 12,
+              VideoDecodeFormatType.AV1 => video.codecid == 13,
+              _ => false,
+            };
+      if (matches) return i;
+    }
+    return preferences.length;
+  }
 
   @override
   Future<void> dispose() async {

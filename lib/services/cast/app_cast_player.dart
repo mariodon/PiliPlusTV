@@ -22,7 +22,12 @@ class AppCastPlayer extends CastSessionPlayer {
   }) {
     late final AppCastPlayer player;
     player = AppCastPlayer._(
-      resolver: resolver ?? AppCastSourceResolver(),
+      resolver:
+          resolver ??
+          AppCastSourceResolver(
+            preferredCodecs: () => Pref.preferCodecs,
+            liveStream: () => Pref.liveStream,
+          ),
       createController:
           createController ??
           () => AppCastPlaybackController(
