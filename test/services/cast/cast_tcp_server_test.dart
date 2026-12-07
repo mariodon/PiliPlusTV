@@ -7,6 +7,7 @@ import 'package:PiliPlus/services/cast/cast_tcp_server.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final _loopback = InternetAddress.loopbackIPv4;
+const _wireServer = 'Linux/3.0.0, UPnP/1.0, Platinum/1.0.5.13';
 
 void main() {
   Future<CastTcpServer> start({
@@ -51,11 +52,14 @@ void main() {
       'HEAD /head HTTP/1.1\r\n\r\n'
       'GET /last HTTP/1.1\r\nConnection: close\r\n\r\n',
     );
-    expect(utf8.decode((await peer.http()).body), 'reply:/length');
+    final first = await peer.http();
+    expect(utf8.decode(first.body), 'reply:/length');
+    expect(first.headers['server'], _wireServer);
     expect(utf8.decode((await peer.http()).body), 'reply:/chunks');
     final head = await peer.http(head: true);
     expect(head.headers['content-length'], '11');
     expect(head.body, isEmpty);
+    expect(head.headers['server'], _wireServer);
     final last = await peer.http();
     expect(utf8.decode(last.body), 'reply:/last');
     expect(last.headers['connection'], 'close');
@@ -78,7 +82,16 @@ void main() {
       );
       final peer = await connect(server);
       peer.text('SETUP /cast NVA/1.0\r\n\r\n');
-      expect((await peer.http()).status, 400);
+      final rejected = await peer.http();
+      expect(rejected.protocol, 'NVA/1.0');
+      expect(rejected.status, 400);
+      expect(rejected.headers['server'], _wireServer);
+      expect(rejected.headers['content-length'], '0');
+      expect(rejected.headers.containsKey('session'), isFalse);
+      expect(rejected.headers.containsKey('nvaversion'), isFalse);
+      expect(rejected.headers.containsKey('uuid'), isFalse);
+      expect(rejected.headers.containsKey('connection'), isFalse);
+      expect(HttpDate.parse(rejected.headers['date']!).isUtc, isTrue);
 
       peer.text('SETUP /cast NVA/1.0\r\nSess');
       await peer.socket.flush();
@@ -90,6 +103,13 @@ void main() {
       peer.send([...ascii.encode('ion: s\r\n\r\n'), ...seek.take(3)]);
       final accepted = await peer.http();
       expect(accepted.status, 200);
+      expect(accepted.protocol, 'NVA/1.0');
+      expect(accepted.headers['server'], _wireServer);
+      expect(accepted.headers['session'], 's');
+      expect(accepted.headers['nvaversion'], '1');
+      expect(accepted.headers['connection'], 'Keep-Alive');
+      expect(accepted.headers['content-length'], '0');
+      expect(HttpDate.parse(accepted.headers['date']!).isUtc, isTrue);
       expect(accepted.headers['uuid'], 'receiver');
       peer.send(seek.skip(3).toList());
       final reply = await peer.frame();
@@ -99,6 +119,51 @@ void main() {
       expect(utf8.decode(messages.single.body), '{"seekTs":120}');
     },
   );
+
+  test('NVA duplicate headers retain the first session and connection', () async {
+    final server = await start();
+    final first = await connect(server);
+    first.text(
+      'SETUP /cast NVA/1.0\r\n'
+      'Session: original\r\nsEsSiOn: other\r\n'
+      'Connection: Keep-Alive\r\nconnection: close\r\n\r\n',
+    );
+    final accepted = await first.http();
+    expect(accepted.status, 200);
+    expect(accepted.headers['session'], 'original');
+    expect(accepted.headers['connection'], 'Keep-Alive');
+    server.broadcast({'Command': 'Event'}, Uint8List(0));
+    final event = await first.frame();
+    first.send(_frame(event.sequence, header: 0xc000));
+
+    final restored = await connect(server);
+    await restored.setup(method: 'RESTORE', id: 'original');
+    await first.closed;
+    server.broadcast({'Command': 'Event'}, Uint8List(0));
+    expect((await restored.frame()).sequence, event.sequence + 1);
+  });
+
+  test('NVA accepts empty Session and applies response metadata on close', () async {
+    final server = await start(uuid: '');
+    final peer = await connect(server);
+    peer.text(
+      'RESTORE /cast nva/2.0\r\n'
+      'Session:\r\nNvaVersion: 99\r\n'
+      'Accept-Language: zh-CN\r\nConnection: close\r\n\r\n',
+    );
+    final response = await peer.http();
+    expect(response.protocol, 'NVA/1.0');
+    expect(response.status, 200);
+    expect(response.headers['session'], '');
+    expect(response.headers['nvaversion'], '1');
+    expect(response.headers['connection'], 'close');
+    expect(response.headers['content-language'], 'en');
+    expect(response.headers['content-length'], '0');
+    expect(response.headers['server'], _wireServer);
+    expect(response.headers.containsKey('uuid'), isFalse);
+    expect(response.body, isEmpty);
+    await peer.closed;
+  });
 
   test(
     'RESTORE reuses session sequence and isolates stale in-flight replies',

@@ -261,7 +261,7 @@ class _CastConnection {
         if (!nva && protocol != 'HTTP/1.0' && protocol != 'HTTP/1.1') {
           throw const FormatException('Protocol');
         }
-        final headers = await _headers();
+        final headers = await _headers(nva: nva);
         if (nva) {
           _readDeadline?.cancel();
           final persistent =
@@ -385,7 +385,7 @@ class _CastConnection {
     }
   }
 
-  Future<Map<String, String>> _headers() async {
+  Future<Map<String, String>> _headers({bool nva = false}) async {
     final headers = <String, String>{};
     var total = 0;
     while (true) {
@@ -397,6 +397,9 @@ class _CastConnection {
       if (colon <= 0) throw const FormatException('Header');
       final name = line.substring(0, colon).trim().toLowerCase();
       final value = line.substring(colon + 1).trim();
+      // Native NVA header lookup returns the first case-insensitive match.
+      // In particular, a repeated Session must not select another session.
+      if (nva && headers.containsKey(name)) continue;
       if (headers.containsKey(name) && name == 'connection') {
         headers[name] = '${headers[name]},$value';
       } else {
