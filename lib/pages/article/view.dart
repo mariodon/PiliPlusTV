@@ -6,6 +6,8 @@ import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
+import 'package:PiliPlus/common/widgets/remote_scroll_navigation.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
@@ -34,8 +36,10 @@ import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -83,6 +87,13 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
 
   UniqueKey? _centerKey;
   bool get reverse => _centerKey != null;
+  final _contentScrollController = ScrollController();
+  final _contentFocusScope = FocusScopeNode(
+    directionalTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+  );
+  final _replyFocusScope = FocusScopeNode(
+    directionalTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+  );
 
   @override
   void initState() {
@@ -98,8 +109,16 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
   }
 
   @override
+  void dispose() {
+    _contentScrollController.dispose();
+    _contentFocusScope.dispose();
+    _replyFocusScope.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return fabAnimWrapper(
+    final child = fabAnimWrapper(
       child: SimpleScaffold(
         appBar: _buildAppBar(),
         body: Padding(
@@ -112,39 +131,95 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
         ),
       ),
     );
+    return Pref.tvMode ? RemoteScrollNavigation(child: child) : child;
+  }
+
+  Widget _buildReadingPane(Widget child) {
+    if (!Pref.tvMode) return child;
+    return FocusScope(
+      node: _contentFocusScope,
+      onKeyEvent: (_, event) => isPortrait
+          ? KeyEventResult.ignored
+          : _switchPane(event, LogicalKeyboardKey.arrowRight, _replyFocusScope),
+      child: RemoteFocusOutline(
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(color: theme.colorScheme.primary, width: 3),
+          ),
+        ),
+        child: RemoteScrollNavigation(
+          readingController: _contentScrollController,
+          autofocus: true,
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReplyPane(Widget child) {
+    if (!Pref.tvMode) return child;
+    return FocusScope(
+      node: _replyFocusScope,
+      onKeyEvent: (_, event) =>
+          _switchPane(event, LogicalKeyboardKey.arrowLeft, _contentFocusScope),
+      child: child,
+    );
+  }
+
+  KeyEventResult _switchPane(
+    KeyEvent event,
+    LogicalKeyboardKey key,
+    FocusScopeNode target,
+  ) {
+    if (event.logicalKey != key ||
+        (event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        SmartDialog.checkExist()) {
+      return KeyEventResult.ignored;
+    }
+    // Geometry alone can prefer a footer button over the tall reading pane.
+    if (target.focusedChild == null) {
+      target.nextFocus();
+    } else {
+      target.requestFocus();
+    }
+    return KeyEventResult.handled;
   }
 
   Widget _buildPage() {
     double padding = max(maxWidth / 2 - Grid.smallCardWidth, 0);
     if (isPortrait) {
-      return Padding(
-        padding: .symmetric(horizontal: padding),
-        child: SelectionArea(
-          child: CustomScrollView(
-            primary: true,
-            key: _centerKey,
-            center: _centerKey,
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              _buildContent(
-                maxWidth - this.padding.horizontal - 2 * padding - 24,
-              ),
-              SelectionContainer.disabled(
-                child: SliverToBoxAdapter(
-                  child: Divider(
-                    thickness: 8,
-                    color: theme.dividerColor.withValues(alpha: 0.05),
+      return _buildReadingPane(
+        Padding(
+          padding: .symmetric(horizontal: padding),
+          child: SelectionArea(
+            child: CustomScrollView(
+              controller: Pref.tvMode ? _contentScrollController : null,
+              primary: !Pref.tvMode,
+              key: _centerKey,
+              center: _centerKey,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                _buildContent(
+                  maxWidth - this.padding.horizontal - 2 * padding - 24,
+                ),
+                SelectionContainer.disabled(
+                  child: SliverToBoxAdapter(
+                    child: Divider(
+                      thickness: 8,
+                      color: theme.dividerColor.withValues(alpha: 0.05),
+                    ),
                   ),
                 ),
-              ),
-              SelectionContainer.disabled(
-                key: _centerKey,
-                child: buildReplyHeader(),
-              ),
-              SelectionContainer.disabled(
-                child: Obx(() => replyList(controller.loadingState.value)),
-              ),
-            ],
+                SelectionContainer.disabled(
+                  key: _centerKey,
+                  child: buildReplyHeader(),
+                ),
+                SelectionContainer.disabled(
+                  child: Obx(() => replyList(controller.loadingState.value)),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -159,25 +234,28 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
       children: [
         Expanded(
           flex: flex,
-          child: SelectionArea(
-            child: CustomScrollView(
-              primary: true,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                SliverPadding(
-                  padding: .only(
-                    left: padding,
-                    bottom: this.padding.bottom + 100,
+          child: _buildReadingPane(
+            SelectionArea(
+              child: CustomScrollView(
+                controller: Pref.tvMode ? _contentScrollController : null,
+                primary: !Pref.tvMode,
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverPadding(
+                    padding: .only(
+                      left: padding,
+                      bottom: this.padding.bottom + 100,
+                    ),
+                    sliver: _buildContent(
+                      (maxWidth - this.padding.horizontal) *
+                              flex /
+                              (flex + flex1) -
+                          padding -
+                          32,
+                    ),
                   ),
-                  sliver: _buildContent(
-                    (maxWidth - this.padding.horizontal) *
-                            flex /
-                            (flex + flex1) -
-                        padding -
-                        32,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -187,17 +265,19 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
         ),
         Expanded(
           flex: flex1,
-          child: Padding(
-            padding: .only(right: padding),
-            child: MiniScaffold(
-              body: refreshIndicator(
-                onRefresh: controller.onRefresh,
-                child: CustomScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: [
-                    buildReplyHeader(),
-                    Obx(() => replyList(controller.loadingState.value)),
-                  ],
+          child: _buildReplyPane(
+            Padding(
+              padding: .only(right: padding),
+              child: MiniScaffold(
+                body: refreshIndicator(
+                  onRefresh: controller.onRefresh,
+                  child: CustomScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      buildReplyHeader(),
+                      Obx(() => replyList(controller.loadingState.value)),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -748,7 +828,10 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
       _centerKey = UniqueKey();
       setState(() {});
     } else {
-      PrimaryScrollController.of(context).jumpToTop();
+      (Pref.tvMode
+              ? _contentScrollController
+              : PrimaryScrollController.of(context))
+          .jumpToTop();
     }
   }
 
