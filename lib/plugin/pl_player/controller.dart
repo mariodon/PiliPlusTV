@@ -31,6 +31,7 @@ import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/playback_wakelock.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
+import 'package:PiliPlus/plugin/pl_player/video_output.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
@@ -178,6 +179,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// [videoController] instance of Player
   VideoController? get videoController => _videoController;
+  bool get usesSurfaceView => _videoController is AndroidSurfaceController;
 
   bool isMuted = false;
 
@@ -873,13 +875,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
     assert(_videoController == null);
 
-    _videoController = await VideoController.create(
+    _videoController = await createVideoOutput(
       player,
-      configuration: VideoControllerConfiguration(
-        enableHardwareAcceleration: hwdec != null,
-        androidAttachSurfaceAfterVideoParameters: false,
-        hwdec: hwdec,
-      ),
+      hwdec: hwdec,
+      surfaceView: Pref.androidSurfaceView,
+      audioOnly: () => onlyPlayAudio.value,
     );
 
     if (Platform.isAndroid) {
@@ -920,7 +920,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         return;
       }
       _videoPlayerController = player;
-      if (isAnim && superResolutionType.value != .disable) {
+      if (!usesSurfaceView && isAnim && superResolutionType.value != .disable) {
         await setShader();
       }
     }
@@ -1839,6 +1839,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   int _screenshotState = 0;
   Future<void> takeScreenshot() async {
+    if (usesSurfaceView) {
+      SmartDialog.showToast('原生 SurfaceView 直出不支持播放器截图');
+      return;
+    }
     if (_screenshotState > 0) return;
     _screenshotState = 1;
     SmartDialog.showToast('截图中');

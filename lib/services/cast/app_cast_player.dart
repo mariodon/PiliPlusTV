@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/playback_wakelock.dart';
+import 'package:PiliPlus/plugin/pl_player/video_output.dart';
 import 'package:PiliPlus/services/cast/cast_native_playback.dart';
 import 'package:PiliPlus/services/cast/cast_playback_page.dart';
 import 'package:PiliPlus/services/cast/cast_player.dart';
@@ -259,13 +260,10 @@ class AppCastPlaybackController implements CastPlaybackController {
     }
     CastNativePlaybackEvents? nativePlayback;
     try {
-      final controller = await VideoController.create(
+      final controller = await createVideoOutput(
         player,
-        configuration: VideoControllerConfiguration(
-          enableHardwareAcceleration: hwdec != null,
-          androidAttachSurfaceAfterVideoParameters: false,
-          hwdec: hwdec,
-        ),
+        hwdec: hwdec,
+        surfaceView: Pref.androidSurfaceView,
       );
       if (!_current(generation)) {
         await player.dispose();

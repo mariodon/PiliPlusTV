@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/audio_video_progress_bar.dart';
 import 'package:PiliPlus/common/widgets/remote_focus_outline.dart';
 import 'package:PiliPlus/plugin/pl_player/models/tv_seek_preview.dart';
+import 'package:PiliPlus/plugin/pl_player/video_output.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/app_bar_ani.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/player_popup_menu_item.dart';
@@ -18,7 +19,6 @@ import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 
 /// Shares normal-player TV controls without sharing its playback/account session.
 class CastPlaybackPage extends StatefulWidget {
@@ -418,10 +418,7 @@ class _CastPlaybackPageState extends State<CastPlaybackPage>
                   fit: StackFit.expand,
                   children: [
                     if (controller.video case final video?) ...[
-                      FittedBox(
-                        fit: BoxFit.contain,
-                        child: SimpleVideo(controller: video),
-                      ),
+                      PlayerVideo(controller: video),
                       if (controller.danmakuRoomId case final roomId?)
                         CastLiveDanmakuOverlay(
                           key: ValueKey(roomId),

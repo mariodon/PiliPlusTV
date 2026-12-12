@@ -269,6 +269,10 @@ abstract final class Pref {
     defaultValue: HwDecType.kHwdec,
   );
 
+  static bool get androidSurfaceView =>
+      Platform.isAndroid &&
+      (_setting.get(SettingBoxKey.androidSurfaceView) ?? tvMode);
+
   static String get videoSync =>
       _setting.get(SettingBoxKey.videoSync, defaultValue: 'display-resample');
 

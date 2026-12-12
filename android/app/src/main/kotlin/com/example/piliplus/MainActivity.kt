@@ -15,6 +15,10 @@ class MainActivity : AudioServiceActivity() {
         if (!flutterEngine.plugins.has(CastDiscoveryPlugin::class.java)) {
             flutterEngine.plugins.add(CastDiscoveryPlugin())
         }
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            VideoSurfaceFactory.TYPE,
+            VideoSurfaceFactory(flutterEngine.dartExecutor.binaryMessenger),
+        )
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.example.piliplus/device",

@@ -43,6 +43,7 @@ import 'package:PiliPlus/plugin/pl_player/models/double_tap_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/gesture_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
+import 'package:PiliPlus/plugin/pl_player/video_output.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/app_bar_ani.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/backward_seek.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/bottom_control.dart';
@@ -510,6 +511,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       ),
 
       /// 超分辨率
+      BottomControlType.superResolution when plPlayerController.usesSurfaceView =>
+        const SizedBox.shrink(),
       BottomControlType.superResolution => Obx(
         () {
           final type = plPlayerController.superResolutionType.value;
@@ -1873,7 +1876,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             ),
 
           // 截图
-          if (plPlayerController.showFsScreenshotBtn)
+          if (plPlayerController.showFsScreenshotBtn &&
+              !plPlayerController.usesSurfaceView)
             ViewSafeArea(
               left: false,
               right: !plPlayerController.removeSafeArea,
@@ -2126,14 +2130,12 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 return Transform.flip(
                   flipX: plPlayerController.flipX.value,
                   flipY: plPlayerController.flipY.value,
-                  child: FittedBox(
+                  child: PlayerVideo(
+                    controller: plPlayerController.videoController!,
                     fit: videoFit.boxFit,
                     alignment: widget.alignment,
-                    child: SimpleVideo(
-                      controller: plPlayerController.videoController!,
-                      fill: widget.fill,
-                      aspectRatio: videoFit.aspectRatio,
-                    ),
+                    fill: widget.fill,
+                    aspectRatio: videoFit.aspectRatio,
                   ),
                 );
               },

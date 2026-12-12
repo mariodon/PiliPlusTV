@@ -189,6 +189,14 @@ List<SettingsModel> get videoSettings => [
     getSubtitle: () => '当前：${Pref.hardwareDecoding}（此项即mpv的--hwdec）',
     onTap: _showHwDecDialog,
   ),
+  if (Platform.isAndroid)
+    SwitchModel(
+      title: '原生 SurfaceView 直出',
+      subtitle: '不支持超分和播放器截图。重新打开播放器后生效。',
+      leading: const Icon(Icons.ondemand_video_outlined),
+      setKey: SettingBoxKey.androidSurfaceView,
+      defaultVal: Pref.tvMode,
+    ),
 ];
 
 Future<void> _showCDNDialog(BuildContext context, VoidCallback setState) async {
