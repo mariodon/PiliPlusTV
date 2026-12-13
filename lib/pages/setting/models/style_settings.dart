@@ -431,8 +431,10 @@ List<SettingsModel> get styleSettings => [
     leading: const Icon(Icons.toc_outlined),
   ),
   SwitchModel(
-    title: '返回时直接退出',
-    subtitle: '开启后在主页任意tab按返回键都直接退出，关闭则先回到Navbar的第一个tab',
+    title: Pref.tvMode ? '返回时直接询问退出' : '返回时直接退出',
+    subtitle: Pref.tvMode
+        ? '开启后在任意主导航页按返回键都会询问是否退出，关闭则先回到第一个导航页'
+        : '开启后在主页任意tab按返回键都直接退出，关闭则先回到Navbar的第一个tab',
     leading: const Icon(Icons.exit_to_app_outlined),
     setKey: SettingBoxKey.directExitOnBack,
     defaultVal: false,

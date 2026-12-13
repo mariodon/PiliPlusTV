@@ -27,6 +27,54 @@ Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
 void main() {
   tearDown(Get.reset);
 
+  testWidgets('TV exit requires explicit selection and cancel restores focus', (
+    tester,
+  ) async {
+    var exits = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'SystemNavigator.pop') exits++;
+        return null;
+      },
+    );
+    final card = FocusNode();
+    addTearDown(card.dispose);
+    await tester.pumpWidget(
+      homeApp(
+        Builder(
+          builder: (context) => TextButton(
+            focusNode: card,
+            autofocus: true,
+            onPressed: () => confirmTvExit(context),
+            child: const Text('首页'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await press(tester, LogicalKeyboardKey.select);
+    expect(find.text('确定退出吗？'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(card.hasPrimaryFocus, isTrue);
+    expect(exits, 0);
+
+    await press(tester, LogicalKeyboardKey.select);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(card.hasPrimaryFocus, isTrue);
+    expect(exits, 0);
+
+    await press(tester, LogicalKeyboardKey.select);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(exits, 1);
+  });
+
   testWidgets('side navigation allows D-pad travel to content and settings', (
     tester,
   ) async {

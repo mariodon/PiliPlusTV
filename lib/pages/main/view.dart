@@ -126,27 +126,23 @@ class _MainAppState extends PopScopeState<MainApp>
         _mainController.refreshRecommendations();
   }
 
-  @pragma('vm:prefer-inline')
-  static void _onBack() {
-    if (Platform.isAndroid) {
-      AndroidHelper.back();
-    }
-  }
-
   @override
   void onPopInvokedWithResult(bool didPop, Object? result) {
-    if (_mainController.directExitOnBack) {
-      _onBack();
+    if (didPop) return;
+    if (!_mainController.directExitOnBack &&
+        _mainController.selectedIndex.value != 0) {
+      _mainController
+        ..setIndex(0)
+        ..barOffset?.value = 0.0
+        ..showBottomBar?.value = true
+        ..setSearchBar();
+      return;
+    }
+    if (!Platform.isAndroid) return;
+    if (_mainController.tvMode) {
+      confirmTvExit(context);
     } else {
-      if (_mainController.selectedIndex.value != 0) {
-        _mainController
-          ..setIndex(0)
-          ..barOffset?.value = 0.0
-          ..showBottomBar?.value = true
-          ..setSearchBar();
-      } else {
-        _onBack();
-      }
+      AndroidHelper.back();
     }
   }
 

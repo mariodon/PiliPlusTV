@@ -3,6 +3,42 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+Future<void> confirmTvExit(BuildContext context) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) {
+      final colors = ColorScheme.of(context);
+      final style = ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.focused) ? colors.primary : null,
+        ),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.focused) ? colors.onPrimary : null,
+        ),
+      );
+      return AlertDialog(
+        title: const Text('确定退出吗？'),
+        actions: [
+          TextButton(
+            autofocus: true,
+            style: style,
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            style: style,
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('退出'),
+          ),
+        ],
+      );
+    },
+  );
+  if (confirmed == true && context.mounted) {
+    await SystemNavigator.pop();
+  }
+}
+
 /// Remote shortcuts belong to the home route, not the hardware keyboard.
 class HomeNavigation extends StatelessWidget {
   const HomeNavigation({
