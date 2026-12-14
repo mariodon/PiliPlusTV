@@ -317,13 +317,21 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
             ),
             Expanded(
               child: Obx(
-                () => LinearProgressIndicator(
-                  // ignore: deprecated_member_use
-                  year2023: true,
-                  borderRadius: const .all(.circular(4)),
-                  value: controller.progress.value,
-                  stopIndicatorColor: Colors.transparent,
-                ),
+                () {
+                  final progress = controller.progress.value;
+                  if (controller.replyTree.value != null ||
+                      progress == 0.0 ||
+                      progress == 1.0) {
+                    return const SizedBox.shrink();
+                  }
+                  return LinearProgressIndicator(
+                    // ignore: deprecated_member_use
+                    year2023: true,
+                    borderRadius: const .all(.circular(4)),
+                    value: progress,
+                    stopIndicatorColor: Colors.transparent,
+                  );
+                },
               ),
             ),
             RemoteFocusOutline(
