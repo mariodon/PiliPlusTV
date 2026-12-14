@@ -167,7 +167,8 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
           if (!Pref.tvMode &&
               ((Platform.isAndroid && PiliAndroidHelper.isPipAvailable) ||
                   (Platform.isIOS && IOSPipHelper.isAvailable) ||
-                  (PlatformUtils.isDesktop && !isFullScreen)))
+                  (PlatformUtils.isDesktop &&
+                      (plPlayerController.isDesktopPip || !isFullScreen))))
             ComBtn(
               height: btnHeight,
               tooltip: '画中画',
