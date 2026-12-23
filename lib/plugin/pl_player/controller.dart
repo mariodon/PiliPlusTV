@@ -894,7 +894,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     return player;
   }
 
-  late final buffer = Pref.initBuffer(_playbackSpeed.value);
+  late final buffer = Pref.initBuffer(
+    playbackSpeed: _playbackSpeed.value,
+    // Large demux bursts compete with the Flutter raster thread on TVs.
+    continuous: Platform.isAndroid && Pref.tvMode,
+  );
   late final liveBuffer = Pref.initLiveBuffer();
 
   // 配置播放器

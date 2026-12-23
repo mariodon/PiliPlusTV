@@ -371,9 +371,14 @@ abstract final class Pref {
         defaultValue: FlexSchemeVariant.material3Legacy.index,
       )];
 
+  static double get resetDanmakuFontScaleFS => tvMode ? 1.53 : 1.2;
+
   static double get danmakuFontScaleFS => _setting.get(
     SettingBoxKey.danmakuFontScaleFS,
-    defaultValue: PlatformUtils.isMobile ? 1.2 : 1.7,
+    // Desktop starts larger than the player's reset value.
+    defaultValue: !PlatformUtils.isMobile && !tvMode
+        ? 1.7
+        : resetDanmakuFontScaleFS,
   );
 
   static bool get danmakuMassiveMode =>
@@ -822,8 +827,10 @@ abstract final class Pref {
   static int get danmakuWeight =>
       _setting.get(SettingBoxKey.danmakuWeight, defaultValue: 0);
 
+  static double get defaultDanmakuShowArea => tvMode ? 0.25 : 0.5;
+
   static double get danmakuShowArea =>
-      _setting.get(SettingBoxKey.danmakuShowArea, defaultValue: 0.5);
+      _setting.get(SettingBoxKey.danmakuShowArea) ?? defaultDanmakuShowArea;
 
   static double get danmakuOpacity =>
       _setting.get(SettingBoxKey.danmakuOpacity, defaultValue: 1.0);
@@ -866,13 +873,19 @@ abstract final class Pref {
   static double get liveBufferSec =>
       _setting.get(SettingBoxKey.liveBufferSec, defaultValue: 0.0);
 
-  static Map<String, String> initBuffer([double playbackSpeed = 1.0]) {
+  static Map<String, String> initBuffer({
+    double playbackSpeed = 1.0,
+    bool continuous = false,
+  }) {
     final bufSec = Pref.bufferSec * playbackSpeed;
     final bufSiz = (Pref.bufferSize * 0x100000).toStringAsFixed(0);
     return {
       'cache': 'yes',
       'cache-secs': bufSec.toStringAsFixed(3),
-      'demuxer-hysteresis-secs': (bufSec / 1.5).toStringAsFixed(3),
+      // Zero disables batched refills, not the forward cache itself.
+      'demuxer-hysteresis-secs': continuous
+          ? '0'
+          : (bufSec / 1.5).toStringAsFixed(3),
       'demuxer-max-bytes': bufSiz,
       'demuxer-max-back-bytes': bufSiz,
     };

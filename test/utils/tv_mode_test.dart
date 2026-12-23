@@ -109,6 +109,48 @@ void main() {
     },
   );
 
+  test('TV changes only unset fullscreen danmaku size and area', () async {
+    await GStorage.setting.put(SettingBoxKey.tvMode, false);
+    final originalSize = Pref.danmakuFontScaleFS;
+    final originalArea = Pref.danmakuShowArea;
+    final windowedSize = Pref.danmakuFontScale;
+
+    await GStorage.setting.put(SettingBoxKey.tvMode, true);
+    expect(Pref.danmakuFontScaleFS, 1.53);
+    expect(Pref.danmakuShowArea, 0.25);
+    expect(Pref.danmakuFontScale, windowedSize);
+
+    await GStorage.setting.put(SettingBoxKey.tvMode, false);
+    expect(Pref.danmakuFontScaleFS, originalSize);
+    expect(Pref.danmakuShowArea, originalArea);
+
+    await GStorage.setting.putAll({
+      SettingBoxKey.tvMode: true,
+      SettingBoxKey.danmakuFontScaleFS: 1.2,
+      SettingBoxKey.danmakuShowArea: 0.5,
+    });
+    expect(Pref.danmakuFontScaleFS, 1.2);
+    expect(Pref.danmakuShowArea, 0.5);
+  });
+
+  test(
+    'continuous refill preserves byte limits and speed-scaled cache',
+    () async {
+      await GStorage.setting.putAll({
+        SettingBoxKey.bufferSize: 6.0,
+        SettingBoxKey.bufferSec: 12.0,
+      });
+      final batched = Pref.initBuffer(playbackSpeed: 1.5);
+      final continuous = Pref.initBuffer(playbackSpeed: 1.5, continuous: true);
+      expect(batched['demuxer-hysteresis-secs'], '12.000');
+      expect(continuous, {...batched, 'demuxer-hysteresis-secs': '0'});
+      expect(continuous['cache-secs'], '18.000');
+      for (final key in ['demuxer-max-bytes', 'demuxer-max-back-bytes']) {
+        expect(continuous[key], '${6 * 1024 * 1024}', reason: key);
+      }
+    },
+  );
+
   test('TV stays immersive when a video route restores system bars', () async {
     await GStorage.setting.put(SettingBoxKey.tvMode, true);
     await showSystemBar();

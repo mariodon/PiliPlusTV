@@ -4,6 +4,7 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,6 +64,11 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
     final danmakuController = plPlayerController.danmakuController;
 
     final isFullScreen = this.isFullScreen;
+    final defaultArea = Pref.defaultDanmakuShowArea;
+    final defaultFontScaleFS = Pref.resetDanmakuFontScaleFS;
+    final areaDivisions = Pref.tvMode ? 18 : 9;
+
+    String percent(double value) => '${(value * 100).toStringAsFixed(1)}%';
 
     showBottomSheet(
       (context, setState) {
@@ -139,7 +145,7 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
         }
 
         void updateShowArea(double val) {
-          DanmakuOptions.danmakuShowArea = val.toPrecision(1);
+          DanmakuOptions.danmakuShowArea = val.toPrecision(2);
           setState(() {});
           setOptions();
         }
@@ -278,10 +284,12 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          '显示区域 ${(DanmakuOptions.danmakuShowArea * 100).toStringAsFixed(1)}%',
+                        Text('显示区域 ${percent(DanmakuOptions.danmakuShowArea)}'),
+                        resetBtn(
+                          theme,
+                          percent(defaultArea),
+                          () => updateShowArea(defaultArea),
                         ),
-                        resetBtn(theme, '50.0%', () => updateShowArea(0.5)),
                       ],
                     ),
                     Padding(
@@ -290,8 +298,8 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
                         min: 0.1,
                         max: 1,
                         value: DanmakuOptions.danmakuShowArea,
-                        divisions: 9,
-                        label: '${DanmakuOptions.danmakuShowArea * 100}%',
+                        divisions: areaDivisions,
+                        label: percent(DanmakuOptions.danmakuShowArea),
                         onChanged: updateShowArea,
                       ),
                     ),
@@ -379,9 +387,13 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          '全屏字体大小 ${(DanmakuOptions.danmakuFontScaleFS * 100).toStringAsFixed(1)}%',
+                          '全屏字体大小 ${percent(DanmakuOptions.danmakuFontScaleFS)}',
                         ),
-                        resetBtn(theme, '120.0%', () => updateFontSizeFS(1.2)),
+                        resetBtn(
+                          theme,
+                          percent(defaultFontScaleFS),
+                          () => updateFontSizeFS(defaultFontScaleFS),
+                        ),
                       ],
                     ),
                     Padding(
@@ -391,8 +403,7 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
                         max: 2.5,
                         value: DanmakuOptions.danmakuFontScaleFS,
                         divisions: 200,
-                        label:
-                            '${(DanmakuOptions.danmakuFontScaleFS * 100).toStringAsFixed(1)}%',
+                        label: percent(DanmakuOptions.danmakuFontScaleFS),
                         onChanged: updateFontSizeFS,
                       ),
                     ),
