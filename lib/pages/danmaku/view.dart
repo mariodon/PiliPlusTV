@@ -1,10 +1,12 @@
 import 'package:PiliPlus/grpc/bilibili/community/service/dm/v1.pb.dart';
 import 'package:PiliPlus/pages/danmaku/controller.dart';
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
+import 'package:PiliPlus/pages/danmaku/tv_danmaku_screen.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/utils/danmaku_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,7 +41,11 @@ class _PlDanmakuState extends State<PlDanmaku> {
 
   late final PlDanmakuController _plDanmakuController;
   DanmakuController<DanmakuExtra>? _controller;
-  int latestAddedPosition = -1;
+  late final _clock = DanmakuReleaseClock(
+    _plDanmakuController.getCurrentDanmaku,
+    _emit,
+  );
+  late final bool _paceEntries = Pref.tvMode;
 
   @override
   void initState() {
@@ -102,28 +108,18 @@ class _PlDanmakuState extends State<PlDanmaku> {
       return;
     }
 
-    int currentPosition = position.inMilliseconds;
-    currentPosition -= currentPosition % 100; //取整百的毫秒数
-    if (currentPosition == latestAddedPosition) {
-      return;
-    }
-    latestAddedPosition = currentPosition;
+    final ms = position.inMilliseconds;
+    _clock.advance(_paceEntries ? ms : ms - ms % 100 + 99);
+  }
 
-    List<DanmakuElem>? currentDanmakuList = _plDanmakuController
-        .getCurrentDanmaku(currentPosition);
-    if (currentDanmakuList != null) {
-      final blockColorful = DanmakuOptions.blockColorful;
-      final danmakuWeight = DanmakuOptions.danmakuWeight;
-      for (DanmakuElem e in currentDanmakuList) {
-        addVideoDanmaku(
-          _controller!,
-          e,
-          weight: danmakuWeight,
-          blockColorful: blockColorful,
-          showVipDanmaku: playerController.showVipDanmaku,
-        );
-      }
-    }
+  void _emit(DanmakuElem element) {
+    addVideoDanmaku(
+      _controller!,
+      element,
+      weight: DanmakuOptions.danmakuWeight,
+      blockColorful: DanmakuOptions.blockColorful,
+      showVipDanmaku: playerController.showVipDanmaku,
+    );
   }
 
   @override
@@ -148,7 +144,7 @@ class _PlDanmakuState extends State<PlDanmaku> {
             ? playerController.danmakuOpacity.value
             : 0,
         duration: const Duration(milliseconds: 100),
-        child: DanmakuScreen<DanmakuExtra>(
+        child: VideoDanmakuScreen(
           createdController: (e) {
             playerController.danmakuController = _controller = e;
           },

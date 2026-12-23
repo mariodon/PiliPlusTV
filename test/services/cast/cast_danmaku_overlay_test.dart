@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:PiliPlus/grpc/bilibili/community/service/dm/v1.pb.dart';
+import 'package:PiliPlus/pages/danmaku/tv_danmaku_screen.dart';
 import 'package:PiliPlus/services/cast/cast_danmaku_overlay.dart';
 import 'package:PiliPlus/services/cast/cast_danmaku_timeline.dart';
 import 'package:PiliPlus/services/cast/cast_player.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:canvas_danmaku/scroll_danmaku_painter.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
@@ -99,6 +102,53 @@ void main() {
   tearDownAll(() async {
     await Hive.close();
     await directory.delete(recursive: true);
+  });
+
+  testWidgets('TV cast pixels move, freeze on pause and clear on seek', (
+    tester,
+  ) async {
+    await tester.runAsync(() => GStorage.setting.put(SettingBoxKey.tvMode, true));
+    addTearDown(() => GStorage.setting.delete(SettingBoxKey.tvMode));
+    final source = _Source();
+    await _pump(tester, source.create);
+    source.requests.single.$3.complete([_comment(100, 'moving')]);
+    await _flush(tester);
+    await _pump(tester, source.create, position: 200);
+    await tester.pump();
+
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.descendant(
+        of: find.byType(TvDanmakuScreen),
+        matching: find.byType(RepaintBoundary),
+      ),
+    );
+    Future<int?> leftEdge() => tester.runAsync<int?>(() async {
+      final image = await boundary.toImage(pixelRatio: 0.25);
+      try {
+        final data = (await image.toByteData())!;
+        for (int x = 0; x < image.width; x++) {
+          for (int i = x * 4 + 3; i < data.lengthInBytes; i += image.width * 4) {
+            if (data.getUint8(i) != 0) return x;
+          }
+        }
+        return null;
+      } finally {
+        image.dispose();
+      }
+    });
+
+    await tester.pump(const Duration(milliseconds: 500));
+    final first = await leftEdge();
+    expect(first, isNotNull);
+    await tester.pump(const Duration(milliseconds: 500));
+    final second = await leftEdge();
+    expect(second, lessThan(first!));
+    await _pump(tester, source.create, position: 200, playing: false);
+    await tester.pump(const Duration(seconds: 1));
+    expect(await leftEdge(), second);
+    await _pump(tester, source.create, position: 2000, revision: 1);
+    await _flush(tester);
+    expect(await leftEdge(), isNull);
   });
 
   testWidgets('emits intervening comments once and ignores unsupported modes', (

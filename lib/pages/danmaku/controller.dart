@@ -12,6 +12,41 @@ import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:path/path.dart' as path;
 
+/// The index groups 100 ms of comments, but laying them all out on one
+/// refresh causes bursts. Use the player's clock, not an independent timer.
+class DanmakuReleaseClock {
+  DanmakuReleaseClock(this._lookup, this._emit);
+
+  final List<DanmakuElem>? Function(int) _lookup;
+  final void Function(DanmakuElem) _emit;
+  int _last = -1;
+
+  void advance(int now) {
+    if (now == _last) return;
+    final bucket = now - now % 100;
+    final previous = _last;
+    _last = now;
+    // A seek must not replay the intervening backlog.
+    if (previous >= 0 && previous < bucket && previous >= bucket - 100) {
+      _release(bucket - 100, previous, bucket - 1);
+    }
+    _release(
+      bucket,
+      previous >= bucket && previous < now ? previous : bucket - 1,
+      now,
+    );
+  }
+
+  void _release(int bucket, int after, int through) {
+    if (after >= through) return;
+    final items = _lookup(bucket);
+    if (items == null) return;
+    for (final item in items) {
+      if (item.progress > after && item.progress <= through) _emit(item);
+    }
+  }
+}
+
 class PlDanmakuController {
   PlDanmakuController(
     this._cid,

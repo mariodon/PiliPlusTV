@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:PiliPlus/grpc/bilibili/community/service/dm/v1.pb.dart'
     show DanmakuElem;
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
+import 'package:PiliPlus/pages/danmaku/tv_danmaku_screen.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/services/cast/cast_danmaku_timeline.dart';
 import 'package:PiliPlus/services/cast/cast_player.dart';
@@ -269,7 +270,7 @@ class _CastDanmakuOverlayState extends State<CastDanmakuOverlay> {
           children: [
             Opacity(
               opacity: _enabled ? _opacity : 0,
-              child: DanmakuScreen<DanmakuExtra>(
+              child: VideoDanmakuScreen(
                 option: _option,
                 size: constraints.biggest,
                 createdController: (controller) {
