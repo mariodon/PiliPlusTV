@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data' show Int32List;
 
+import 'package:PiliPlus/utils/device_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/rendering.dart' show PlatformViewHitTestBehavior;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -31,6 +35,10 @@ Future<VideoController> createVideoOutput(
 }
 
 const _viewType = 'com.example.piliplus/video-surface';
+const _surfaceChannel = BasicMessageChannel<Object?>(
+  _viewType,
+  StandardMessageCodec(),
+);
 
 /// Several routes can briefly own a view for the same player during navigation.
 /// Only the foremost live view may receive decoded frames.
@@ -85,10 +93,7 @@ class AndroidSurfaceController extends PlatformVideoController {
         ),
       ) {
     if (_outputs.isEmpty) {
-      const BasicMessageChannel<Object?>(
-        _viewType,
-        StandardMessageCodec(),
-      ).setMessageHandler(_onSurface);
+      _surfaceChannel.setMessageHandler(_onSurface);
     }
     _outputs[_outputId] = SurfaceBinding(
       player.setProperty,
@@ -179,6 +184,81 @@ class SurfaceViewport extends StatelessWidget {
   );
 }
 
+// In TV fullscreen, Flutter draws controls and danmaku directly over the
+// decoder. A platform view here would switch Flutter to image composition.
+class _TvVideoSurface extends StatefulWidget {
+  const _TvVideoSurface(this.output, {super.key});
+
+  final int output;
+
+  @override
+  State<_TvVideoSurface> createState() => _TvVideoSurfaceState();
+}
+
+class _TvVideoSurfaceState extends State<_TvVideoSurface> {
+  static int _nextToken = 0;
+  final int _token = _nextToken++;
+  late final _painter = _VideoWindowPainter(_place);
+  (int, int, int, int)? _bounds;
+
+  void _place(Duration _) {
+    if (!mounted) return;
+    final box = context.findRenderObject()! as RenderBox;
+    // The app's scaled binding can use logical pixels different from the
+    // engine's default. Round edges together to avoid a one-pixel seam.
+    final scale =
+        View.of(context).physicalSize.width / MediaQuery.sizeOf(context).width;
+    final rect = Rect.fromPoints(
+      box.localToGlobal(Offset.zero) * scale,
+      box.localToGlobal(box.size.bottomRight(Offset.zero)) * scale,
+    );
+    if (!rect.isFinite || rect.isEmpty) return;
+    final left = rect.left.round();
+    final top = rect.top.round();
+    final width = rect.right.round() - left;
+    final height = rect.bottom.round() - top;
+    final bounds = (left, top, width, height);
+    if (_bounds == bounds || width == 0 || height == 0) return;
+    _bounds = bounds;
+    unawaited(
+      _surfaceChannel.send(
+        Int32List.fromList([_token, widget.output, left, top, width, height]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _painter,
+    size: Size.infinite,
+    willChange: true,
+  );
+
+  @override
+  void dispose() {
+    if (_bounds != null) {
+      unawaited(_surfaceChannel.send(Int32List.fromList([_token])));
+    }
+    super.dispose();
+  }
+}
+
+class _VideoWindowPainter extends CustomPainter {
+  _VideoWindowPainter(this.place);
+
+  final void Function(Duration) place;
+  final Paint _clear = Paint()..blendMode = BlendMode.clear;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, _clear);
+    WidgetsBinding.instance.addPostFrameCallback(place);
+  }
+
+  @override
+  bool shouldRepaint(_VideoWindowPainter old) => old.place != place;
+}
+
 class PlayerVideo extends StatelessWidget {
   const PlayerVideo({
     super.key,
@@ -211,25 +291,29 @@ class PlayerVideo extends StatelessWidget {
     }
     return ValueListenableBuilder(
       valueListenable: output.rect,
-      child: ExcludeFocus(
-        child: PlatformViewLink(
-          key: ObjectKey(output),
-          viewType: _viewType,
-          onCreatePlatformView: (params) =>
-              PlatformViewsService.initExpensiveAndroidView(
-                id: params.id,
-                viewType: params.viewType,
-                layoutDirection: TextDirection.ltr,
-                creationParams: output._outputId,
-                creationParamsCodec: const StandardMessageCodec(),
-              )..addOnPlatformViewCreatedListener(params.onPlatformViewCreated),
-          surfaceFactory: (_, view) => AndroidViewSurface(
-            controller: view as AndroidViewController,
-            hitTestBehavior: PlatformViewHitTestBehavior.transparent,
-            gestureRecognizers: const {},
-          ),
-        ),
-      ),
+      child: DeviceUtils.isTV && Pref.tvMode
+          ? _TvVideoSurface(output._outputId, key: ObjectKey(output))
+          : ExcludeFocus(
+              child: PlatformViewLink(
+                key: ObjectKey(output),
+                viewType: _viewType,
+                onCreatePlatformView: (params) =>
+                    PlatformViewsService.initExpensiveAndroidView(
+                      id: params.id,
+                      viewType: params.viewType,
+                      layoutDirection: TextDirection.ltr,
+                      creationParams: output._outputId,
+                      creationParamsCodec: const StandardMessageCodec(),
+                    )..addOnPlatformViewCreatedListener(
+                      params.onPlatformViewCreated,
+                    ),
+                surfaceFactory: (_, view) => AndroidViewSurface(
+                  controller: view as AndroidViewController,
+                  hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+                  gestureRecognizers: const {},
+                ),
+              ),
+            ),
       builder: (context, rect, child) => SurfaceViewport(
         videoSize: rect?.size,
         fit: fit,
