@@ -684,11 +684,7 @@ class LoginPageController extends GetxController
   }
 
   Future<void> setAccount(Map tokenInfo, List cookieInfo) async {
-    final account = LoginAccount(
-      BiliCookieJar.fromList(cookieInfo),
-      tokenInfo['access_token'],
-      tokenInfo['refresh_token'],
-    );
+    final account = LoginAccount.fromLogin(tokenInfo, cookieInfo);
     await Future.wait([?account.onChange(), AnonymousAccount().delete()]);
     for (int i = 0; i < AccountType.values.length; i++) {
       if (Accounts.accountMode[i].mid == account.mid) {
@@ -701,6 +697,35 @@ class LoginPageController extends GetxController
       SmartDialog.showToast('登录成功, 请先设置账号模式');
       await switchAccountDialog(Get.context!);
     }
+  }
+
+  static Widget _accountTitle(
+    MapEntry<Account, String> entry,
+    ColorScheme colorScheme,
+  ) {
+    final expiry = entry.key.expiresIn;
+    if (expiry == null) return Text(entry.value);
+
+    final remaining = expiry - DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final days = remaining.abs() ~/ Duration.secondsPerDay;
+    final label = remaining <= 0
+        ? (days == 0 ? '已到期' : '$days 天前到期')
+        : (days == 0 ? '不足 1 天到期' : '$days 天后到期');
+    return Text.rich(
+      TextSpan(
+        text: entry.value,
+        children: [
+          TextSpan(
+            text: '\n$label',
+            style: TextStyle(
+              height: 1.2,
+              fontSize: 12,
+              color: colorScheme.outline,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   static Future<void>? switchAccountDialog(BuildContext parentContext) {
@@ -788,7 +813,7 @@ class LoginPageController extends GetxController
                               .map(
                                 (entry) => RadioWidget<Account>(
                                   value: entry.key,
-                                  title: entry.value,
+                                  title: _accountTitle(entry, colorScheme),
                                   mainAxisSize: .max,
                                   padding: PlatformUtils.isDesktop
                                       ? const .only(left: 12)

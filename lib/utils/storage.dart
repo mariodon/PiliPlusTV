@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -12,6 +13,7 @@ import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/set_int_adapter.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:hive_ce/hive.dart';
 import 'package:path/path.dart' as path;
 
@@ -63,6 +65,15 @@ abstract final class GStorage {
         },
       ).then((res) => watchProgress = res),
     ]);
+
+    // Request and the main account's WebView are initialized after storage.
+    if (Accounts.account.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final account in Accounts.account.values) {
+          unawaited(account.refreshTokenIfNeeded());
+        }
+      });
+    }
 
     if (Pref.saveReply) {
       reply = await Hive.openBox<Uint8List>(
