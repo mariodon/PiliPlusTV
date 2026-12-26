@@ -11,9 +11,13 @@ import 'package:get/get.dart';
 
 class HorizontalMemberPageController
     extends CommonListController<SpaceArchiveData, SpaceArchiveItem> {
-  HorizontalMemberPageController({this.mid, required this.currAid});
+  HorizontalMemberPageController({
+    required this.mid,
+    required this.currAid,
+  });
 
-  dynamic mid;
+  final int mid;
+  final String? currAid;
 
   final Rx<LoadingState<MemberInfoModel>> userState =
       LoadingState<MemberInfoModel>.loading().obs;
@@ -80,7 +84,6 @@ class HorizontalMemberPageController
     return true;
   }
 
-  String? currAid;
   String? firstAid;
   String? lastAid;
   ArchiveOrderTypeApp order = .pubdate;

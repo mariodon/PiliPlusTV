@@ -14,6 +14,7 @@ class PagePanel extends StatefulWidget {
     this.bvid,
     this.cover,
 
+    this.isCurr = false,
     this.cidSet,
     this.onDownload,
 
@@ -28,6 +29,7 @@ class PagePanel extends StatefulWidget {
   final String? cover;
   final List<Part>? parts;
 
+  final bool isCurr;
   final Set<int>? cidSet;
   final bool Function(Part part)? onDownload;
 
@@ -45,6 +47,7 @@ class _PagePanelState extends State<PagePanel> {
   String? _bvid;
   late List<Part> _parts;
   late bool _isCurr;
+  bool get _showCurrent => _isCurr || widget.isCurr;
   int get _index => _ugcController.partIndex;
 
   late ColorScheme colorScheme;
@@ -63,6 +66,9 @@ class _PagePanelState extends State<PagePanel> {
     super.didUpdateWidget(oldWidget);
     if (widget.parts != oldWidget.parts) {
       _reset();
+    } else if (widget.isCurr != oldWidget.isCurr ||
+        widget.showList != oldWidget.showList) {
+      _scheduleJumpToCurrent();
     }
   }
 
@@ -76,14 +82,18 @@ class _PagePanelState extends State<PagePanel> {
   @override
   void initState() {
     super.initState();
-    _reset();
     _scrollController = ScrollController(keepScrollOffset: false);
-    if (_isCurr && _index > 0) {
+    _reset();
+  }
+
+  void _scheduleJumpToCurrent() {
+    if (widget.showList && _showCurrent && _index > 0) {
       WidgetsBinding.instance.addPostFrameCallback(_jumpToCurrent);
     }
   }
 
   void _jumpToCurrent([_, bool anim = false]) {
+    if (!mounted || !widget.showList || !_scrollController.hasClients) return;
     final position = _scrollController.position;
     final scrollOffset = calcPageItemOffset(
       index: _index,
@@ -109,6 +119,7 @@ class _PagePanelState extends State<PagePanel> {
       _ugcController.indexNotifier.removeListener(_listener);
       _parts = widget.parts!;
     }
+    _scheduleJumpToCurrent();
   }
 
   (bool bvidChanged, bool dispose) _initIfNeeded() {
@@ -191,7 +202,7 @@ class _PagePanelState extends State<PagePanel> {
   }
 
   Widget _buildItem(int index) {
-    final isCurr = _isCurr && _index == index;
+    final isCurr = _showCurrent && _index == index;
     final item = _parts[index];
     return Container(
       width: kPageItemExtent,

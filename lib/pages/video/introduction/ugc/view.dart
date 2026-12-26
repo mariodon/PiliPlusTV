@@ -40,6 +40,7 @@ import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/parse_int.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -63,7 +64,7 @@ class UgcIntroPanel extends StatefulWidget {
   final String heroTag;
   final Function showAiBottomSheet;
   final ShowEpisodes showEpisodes;
-  final ValueChanged<int?> onShowMemberPage;
+  final ValueChanged<int> onShowMemberPage;
   final bool isPortrait;
   final bool isHorizontal;
 
@@ -109,11 +110,12 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
           final isLoading = videoDetail.bvid == null;
           return SliverToBoxAdapter(
             child: GestureDetector(
-              onTap: () {
-                if (isLoading) return;
-                feedBack();
-                introController.expand.toggle();
-              },
+              onTap: isLoading
+                  ? null
+                  : () {
+                      feedBack();
+                      introController.expand.toggle();
+                    },
               child: TranslucentColumn(
                 crossAxisAlignment: .start,
                 children: [
@@ -834,17 +836,20 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     int? ownerMid,
     Staff item,
   ) {
-    void onTap() => Get.toNamed(
-      '/member?mid=${item.mid}&from_view_aid=${videoDetailCtr.aid}',
-    );
+    final mid = safeToInt(item.mid);
+    void onTap() {
+      if (mid == null) return;
+      Get.toNamed('/member?mid=$mid&from_view_aid=${videoDetailCtr.aid}');
+    }
+
     return VideoDetailAction(
       onTap: () {
-        if (Pref.tvMode) {
-          widget.onShowMemberPage(item.mid);
-        } else if (item.mid == ownerMid &&
-            !isPortrait &&
-            introController.horizontalMemberPage) {
-          widget.onShowMemberPage(ownerMid);
+        if (mid == null) return;
+        if (Pref.tvMode ||
+            (mid == ownerMid &&
+                !isPortrait &&
+                introController.horizontalMemberPage)) {
+          widget.onShowMemberPage(mid);
         } else {
           onTap();
         }

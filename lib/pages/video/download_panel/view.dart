@@ -252,11 +252,12 @@ class _DownloadPanelState extends State<DownloadPanel> {
                   final episode = episodes[index];
                   final hasParts =
                       episode is ugc.EpisodeItem && episode.pages!.length > 1;
+                  final isCurr = index == widget.index;
                   Widget child = _buildItem(
                     index: index,
                     hasParts: hasParts,
                     episode: episode,
-                    isCurrentIndex: index == widget.index,
+                    isCurrentIndex: isCurr,
                   );
                   if (hasParts) {
                     return Column(
@@ -270,6 +271,7 @@ class _DownloadPanelState extends State<DownloadPanel> {
                             vertical: 5,
                           ),
                           child: PagePanel(
+                            isCurr: isCurr,
                             parts: episode.pages,
                             cover: episode.arc?.pic,
                             ugcIntroController: widget.ugcIntroController!,

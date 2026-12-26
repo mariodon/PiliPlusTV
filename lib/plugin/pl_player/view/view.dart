@@ -767,17 +767,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
       BottomControlType.qa => Obx(
         () {
-          final VideoQuality? currentVideoQa =
-              videoDetailController.currentVideoQa.value;
-          if (currentVideoQa == null) {
-            return const SizedBox.shrink();
-          }
-          final PlayUrlModel videoInfo = videoDetailController.data;
-          if (videoInfo.dash == null) {
-            return const SizedBox.shrink();
-          }
-          final videoFormat = videoInfo.supportFormats!;
-          final availableQa = videoInfo.dash!.video!.availableVideoQualities;
+          final currentVideoQa = videoDetailController.currentVideoQa.value;
+          if (currentVideoQa == null) return const SizedBox.shrink();
           final isTv = Pref.tvMode;
           return PopupMenuButton<int>(
             tooltip: '画质',
@@ -785,6 +776,13 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             initialValue: currentVideoQa.code,
             color: Colors.black.withValues(alpha: isTv ? 0.95 : 0.8),
             itemBuilder: (context) {
+              final videoInfo = videoDetailController.data;
+              final video = videoInfo.dash?.video;
+              final videoFormat = videoInfo.supportFormats;
+              if (video == null || video.isEmpty || videoFormat == null) {
+                return const [];
+              }
+              final availableQa = video.availableVideoQualities;
               return List.generate(
                 videoFormat.length,
                 (index) {
@@ -807,7 +805,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                         : const EdgeInsets.only(left: 15, right: 10),
                     value: item.quality,
                     onTap: () async {
-                      if (currentVideoQa.code == item.quality) {
+                      if (currentVideoQa.code == item.quality ||
+                          !identical(videoInfo, videoDetailController.data)) {
                         return;
                       }
                       final int quality = item.quality!;

@@ -45,7 +45,7 @@ class HorizontalMemberPage extends StatefulWidget {
     this.embedded = false,
   });
 
-  final dynamic mid;
+  final int mid;
   final VideoDetailController videoDetailController;
   final UgcIntroController ugcIntroController;
   final bool embedded;
@@ -73,19 +73,11 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
         ? '${widget.videoDetailController.heroTag}:member:${widget.mid}:'
               '${_nextEmbeddedControllerId++}'
         : widget.videoDetailController.heroTag;
-    _controller = Get.put(
-      HorizontalMemberPageController(
-        mid: widget.mid,
-        currAid: widget.videoDetailController.aid.toString(),
-      ),
-      tag: _controllerTag,
-      permanent: _ownsController,
-    );
+    _controller = _getController();
     _bvid = widget.videoDetailController.bvid;
-    if (_controller.loadingState.value
-        case Success<List<SpaceArchiveItem>?> res) {
-      final index = res.response?.indexWhere((e) => e.bvid == _bvid) ?? -1;
-      if (index != -1) {
+    if (_controller.loadingState.value case Success(:final response?)) {
+      final index = response.indexWhere((e) => e.bvid == _bvid);
+      if (index > 0) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _controller.scrollController.hasClients) {
             _controller.scrollController.jumpTo(112.0 * index);
@@ -93,6 +85,26 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
         });
       }
     }
+  }
+
+  HorizontalMemberPageController _getController() {
+    if (!_ownsController &&
+        Get.isRegistered<HorizontalMemberPageController>(tag: _controllerTag)) {
+      final existing = Get.find<HorizontalMemberPageController>(
+        tag: _controllerTag,
+      );
+      if (existing.mid == widget.mid) return existing;
+      // Keep in-flight profile and archive responses scoped to the old UP.
+      Get.delete<HorizontalMemberPageController>(tag: _controllerTag);
+    }
+    return Get.put(
+      HorizontalMemberPageController(
+        mid: widget.mid,
+        currAid: widget.videoDetailController.aid.toString(),
+      ),
+      tag: _controllerTag,
+      permanent: _ownsController,
+    );
   }
 
   @override

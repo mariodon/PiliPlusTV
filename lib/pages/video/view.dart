@@ -1973,7 +1973,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                 _TvDetailSection.member => HorizontalMemberPage(
                   key: ValueKey(ugc!.owner!.mid),
                   embedded: true,
-                  mid: ugc.owner!.mid,
+                  mid: ugc.owner!.mid!,
                   videoDetailController: videoDetailController,
                   ugcIntroController: ugcIntroController,
                 ),
@@ -2188,7 +2188,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     }
   }
 
-  void onShowMemberPage(int? mid) {
+  void onShowMemberPage(int mid) {
     if (Pref.tvMode) {
       if (mid == ugcIntroController.videoDetail.value.owner?.mid) {
         showTvDetails(section: _TvDetailSection.member);
@@ -2208,13 +2208,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     videoDetailController.childKey.currentState?.showBottomSheet(
       constraints: const BoxConstraints(),
       dragHeight: 100,
-      (context) {
-        return HorizontalMemberPage(
-          mid: mid,
-          videoDetailController: videoDetailController,
-          ugcIntroController: ugcIntroController,
-        );
-      },
+      (context) => HorizontalMemberPage(
+        key: ValueKey(mid),
+        mid: mid,
+        videoDetailController: videoDetailController,
+        ugcIntroController: ugcIntroController,
+      ),
     );
   }
 }

@@ -707,7 +707,8 @@ class VideoDetailController extends GetxController
     VideoItem? bestVideo;
     int bestIndex = preferCodecs.length;
     for (final video in videoList) {
-      final codecs = video.codecs!;
+      final codecs = video.codecs;
+      if (codecs == null) continue;
       if (currentCodes.any(codecs.startsWith)) {
         return video;
       }
@@ -723,10 +724,8 @@ class VideoDetailController extends GetxController
     if (setCodecs) {
       if (bestIndex < preferCodecs.length) {
         currentDecodeFormats = preferCodecs[bestIndex];
-      } else {
-        currentDecodeFormats = VideoDecodeFormatType.fromString(
-          videoList.first.codecs!,
-        );
+      } else if (videoList.first.codecs case final codecs?) {
+        currentDecodeFormats = VideoDecodeFormatType.fromString(codecs);
       }
     }
 
@@ -915,6 +914,7 @@ class VideoDetailController extends GetxController
 
     if (result case Success(:final response)) {
       data = response;
+      currentAudioQa = null;
       if (data.dash != null) await _supplementVideoQualities();
 
       languages.value = data.language?.items;
@@ -1536,7 +1536,9 @@ class VideoDetailController extends GetxController
           .followedBy(downloadService.waitDownloadQueue)
           .map((e) => e.cid)
           .toSet();
-      final targetCid = isUgc ? ugcIntroCtr.seasonCid ?? cid.value : cid.value;
+      final targetCid = isUgc && videoDetail?.hasSeason == true
+          ? ugcIntroCtr.seasonCid ?? cid.value
+          : cid.value;
       final index = episodes.indexWhere((e) => e.cid == targetCid);
 
       showModalBottomSheet(
